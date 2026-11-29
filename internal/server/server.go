@@ -11,8 +11,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
 
+	"gymbro/internal/apperr"
 	"gymbro/internal/config"
 	"gymbro/internal/database"
+	"gymbro/internal/mcp"
 	"gymbro/internal/store"
 )
 
@@ -21,6 +23,8 @@ const (
 	shutdownTimeout   = 15 * time.Second
 	// healthPath is probed by Kubernetes; unauthenticated, 503 when the database is unreachable.
 	healthPath = "/health"
+	// maxMCPBodyBytes caps one MCP request body; tool inputs are small.
+	maxMCPBodyBytes = 1 << 20
 )
 
 // Run wires the dependencies, serves HTTP and blocks until ctx is cancelled,
@@ -94,6 +98,9 @@ func newRouter(secret string, sessions sessionReader, h *handlers, health gin.Ha
 	registerDocs(router)
 	registerWeb(router)
 	h.registerOAuth(router)
+	// MCP authenticates in its own chain: the challenge header must be set before
+	// authenticate can abort, so a client with an expired token learns where to sign in.
+	router.Any(mcpPath, MCPChallenge(), authenticate(secret, sessions), requireBearerSession(), limitMCPBody(), h.mcpEndpoint())
 	router.Use(authenticate(secret, sessions))
 	router.GET(healthPath, health)
 	v1 := router.Group("/v1")
@@ -101,4 +108,29 @@ func newRouter(secret string, sessions sessionReader, h *handlers, health gin.Ha
 	authGroup := router.Group("/auth")
 	h.registerAuth(authGroup, authGroup.Group("", requireSession()))
 	return router
+}
+
+// requireBearerSession admits only a bearer session; cookies are ambient and not accepted on /mcp.
+func requireBearerSession() gin.HandlerFunc {
+	return guard(func(c *gin.Context) error {
+		p := currentPrincipal(c)
+		if p.userID == 0 || !p.bearer {
+			return apperr.ErrUnauthorized
+		}
+		return nil
+	})
+}
+
+func limitMCPBody() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxMCPBodyBytes)
+		c.Next()
+	}
+}
+
+func (h *handlers) mcpEndpoint() gin.HandlerFunc {
+	endpoint := mcp.NewHandler(mcp.Deps{Store: h.store, Validate: h.validate, TrimName: trimName, NormalizeProgram: normalizeProgram})
+	return func(c *gin.Context) {
+		endpoint.ServeHTTP(c.Writer, c.Request.WithContext(mcp.WithUser(c.Request.Context(), currentPrincipal(c).userID)))
+	}
 }
