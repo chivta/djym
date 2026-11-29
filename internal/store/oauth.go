@@ -15,11 +15,11 @@ const (
 	insertOAuthClient = `INSERT INTO oauth_clients (client_id, client_name, redirect_uris) VALUES ($1, $2, $3)`
 	selectOAuthClient = `SELECT client_name, redirect_uris FROM oauth_clients WHERE client_id = $1`
 
-	deleteExpiredOAuthCodes = `DELETE FROM oauth_codes WHERE expires_at <= now() OR consumed`
+	deleteExpiredOAuthCodes = `DELETE FROM oauth_codes WHERE expires_at <= now()`
 	insertOAuthCode         = `INSERT INTO oauth_codes (code_hash, client_id, redirect_uri, code_challenge, user_id, expires_at)
 		VALUES ($1, $2, $3, $4, $5, now() + $6::interval)`
-	consumeOAuthCode = `UPDATE oauth_codes SET consumed = true
-		WHERE code_hash = $1 AND NOT consumed AND expires_at > now()
+	consumeOAuthCode = `DELETE FROM oauth_codes
+		WHERE code_hash = $1 AND expires_at > now()
 		RETURNING client_id, redirect_uri, code_challenge, user_id`
 
 	deleteExpiredOAuthRefresh = `DELETE FROM oauth_refresh_tokens WHERE expires_at <= now()`
@@ -102,8 +102,8 @@ func (s *Store) CreateOAuthCode(ctx context.Context, grant OAuthGrant, ttl time.
 	return code, nil
 }
 
-// ConsumeOAuthCode marks the code used and returns its binding. A code works
-// once: an unknown, expired or already consumed one fails with ErrOAuthInvalidGrant.
+// ConsumeOAuthCode deletes the code and returns its binding. A code works
+// once: an unknown, expired or already used one fails with ErrOAuthInvalidGrant.
 func (s *Store) ConsumeOAuthCode(ctx context.Context, code string) (OAuthGrant, error) {
 	var grant OAuthGrant
 	err := s.pool.QueryRow(ctx, consumeOAuthCode, token.Hash(code)).

@@ -14,8 +14,7 @@ CREATE TABLE oauth_codes (
     redirect_uri   text        NOT NULL,
     code_challenge text        NOT NULL,
     user_id        bigint      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    expires_at     timestamptz NOT NULL,
-    consumed       boolean     NOT NULL DEFAULT false
+    expires_at     timestamptz NOT NULL
 );
 
 CREATE TABLE oauth_refresh_tokens (

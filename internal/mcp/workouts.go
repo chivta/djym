@@ -45,16 +45,23 @@ type workoutFields struct {
 	FinishedAt  *time.Time   `json:"finished_at,omitempty" jsonschema:"RFC 3339 end time, not before started_at; give it together with started_at"`
 }
 
-func (f workoutFields) entries(trim func(string) string) []apiclient.Entry {
+func (t *tools) entries(f workoutFields) []apiclient.Entry {
 	entries := make([]apiclient.Entry, len(f.Entries))
 	for i, e := range f.Entries {
 		sets := make([]apiclient.Set, len(e.Sets))
 		for j, s := range e.Sets {
 			sets[j] = apiclient.Set{Weight: s.Weight, Reps: s.Reps}
 		}
-		entries[i] = apiclient.Entry{Name: trim(e.Name), Sets: sets}
+		entries[i] = apiclient.Entry{Name: t.trimName(e.Name), Sets: sets}
 	}
 	return entries
+}
+
+func (t *tools) workoutRequest(f workoutFields) apiclient.UpdateWorkoutRequest {
+	return apiclient.UpdateWorkoutRequest{
+		PerformedOn: f.PerformedOn, Name: t.name(f), Type: f.Type, Kcal: f.Kcal, ProteinG: f.ProteinG, Note: f.Note,
+		RawText: f.RawText, Entries: t.entries(f), StartedAt: f.StartedAt, FinishedAt: f.FinishedAt,
+	}
 }
 
 func (t *tools) name(f workoutFields) *string {
@@ -113,14 +120,12 @@ func toWorkoutOutput(w apiclient.Workout, detailed bool) workoutOutput {
 	for i, e := range w.Entries {
 		out.Entries[i] = entryOutput{Exercise: e.Exercise, Sets: e.Sets}
 		if detailed {
-			position := e.Position
 			out.Entries[i].NameAsWritten = e.NameAsWritten
-			out.Entries[i].Position = &position
+			out.Entries[i].Position = &w.Entries[i].Position
 		}
 	}
 	if detailed {
-		updatedAt := w.UpdatedAt
-		out.RawText, out.Source, out.SourceRef, out.UpdatedAt = w.RawText, w.Source, w.SourceRef, &updatedAt
+		out.RawText, out.Source, out.SourceRef, out.UpdatedAt = w.RawText, w.Source, w.SourceRef, &w.UpdatedAt
 	}
 	return out
 }
@@ -135,9 +140,6 @@ func (t *tools) listQuery(in searchWorkoutsInput) (apiclient.ListWorkoutsQuery, 
 	err := t.validate.Struct(q)
 	if err != nil {
 		return q, invalid(err)
-	}
-	if q.From != "" && q.To != "" && q.From > q.To {
-		return q, errors.New(msgFromAfterTo)
 	}
 	return q, nil
 }
@@ -180,10 +182,11 @@ func toSaveOutput(resp apiclient.SaveWorkoutResponse) saveWorkoutOutput {
 
 func (t *tools) createWorkout(ctx context.Context, _ *sdk.CallToolRequest, in workoutFields) (*sdk.CallToolResult, saveWorkoutOutput, error) {
 	userID := currentUser(ctx)
+	fields := t.workoutRequest(in)
 	req := apiclient.SaveWorkoutRequest{
-		PerformedOn: in.PerformedOn, Name: t.name(in), Type: in.Type, Kcal: in.Kcal, ProteinG: in.ProteinG, Note: in.Note,
-		RawText: in.RawText, Source: sourceMCP, SourceRef: uuid.NewString(), Entries: in.entries(t.trimName),
-		StartedAt: in.StartedAt, FinishedAt: in.FinishedAt,
+		PerformedOn: fields.PerformedOn, Name: fields.Name, Type: fields.Type, Kcal: fields.Kcal, ProteinG: fields.ProteinG, Note: fields.Note,
+		RawText: fields.RawText, Entries: fields.Entries, StartedAt: fields.StartedAt, FinishedAt: fields.FinishedAt,
+		Source: sourceMCP, SourceRef: uuid.NewString(),
 	}
 	err := t.validate.Struct(req)
 	if err != nil {
@@ -198,20 +201,18 @@ func (t *tools) createWorkout(ctx context.Context, _ *sdk.CallToolRequest, in wo
 }
 
 type updateWorkoutInput struct {
-	WorkoutID int64 `json:"workout_id" jsonschema:"id of the workout to replace, from search_workouts"`
+	WorkoutID int64 `json:"workout_id" jsonschema:"id of the workout to replace, from search_workouts" validate:"gt=0"`
 	workoutFields
 }
 
 func (t *tools) updateWorkout(ctx context.Context, _ *sdk.CallToolRequest, in updateWorkoutInput) (*sdk.CallToolResult, saveWorkoutOutput, error) {
 	userID := currentUser(ctx)
-	if in.WorkoutID <= 0 {
-		return nil, saveWorkoutOutput{}, badField(keyWorkoutID)
+	err := t.validate.Struct(in)
+	if err != nil {
+		return nil, saveWorkoutOutput{}, invalid(err)
 	}
-	req := apiclient.UpdateWorkoutRequest{
-		PerformedOn: in.PerformedOn, Name: t.name(in.workoutFields), Type: in.Type, Kcal: in.Kcal, ProteinG: in.ProteinG, Note: in.Note,
-		RawText: in.RawText, Entries: in.entries(t.trimName), StartedAt: in.StartedAt, FinishedAt: in.FinishedAt,
-	}
-	err := t.validate.Struct(req)
+	req := t.workoutRequest(in.workoutFields)
+	err = t.validate.Struct(req)
 	if err != nil {
 		return nil, saveWorkoutOutput{}, invalid(err)
 	}
@@ -224,7 +225,7 @@ func (t *tools) updateWorkout(ctx context.Context, _ *sdk.CallToolRequest, in up
 }
 
 type deleteWorkoutInput struct {
-	WorkoutID int64 `json:"workout_id" jsonschema:"id of the workout to delete, from search_workouts"`
+	WorkoutID int64 `json:"workout_id" jsonschema:"id of the workout to delete, from search_workouts" validate:"gt=0"`
 }
 
 type deleteWorkoutOutput struct {
@@ -234,10 +235,11 @@ type deleteWorkoutOutput struct {
 
 func (t *tools) deleteWorkout(ctx context.Context, _ *sdk.CallToolRequest, in deleteWorkoutInput) (*sdk.CallToolResult, deleteWorkoutOutput, error) {
 	userID := currentUser(ctx)
-	if in.WorkoutID <= 0 {
-		return nil, deleteWorkoutOutput{}, badField(keyWorkoutID)
+	err := t.validate.Struct(in)
+	if err != nil {
+		return nil, deleteWorkoutOutput{}, invalid(err)
 	}
-	err := t.store.DeleteWorkout(ctx, userID, in.WorkoutID)
+	err = t.store.DeleteWorkout(ctx, userID, in.WorkoutID)
 	if err != nil {
 		return nil, deleteWorkoutOutput{}, t.fail(ctx, userID, "", err)
 	}

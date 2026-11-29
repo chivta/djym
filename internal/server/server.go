@@ -11,7 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
 
-	"gymbro/internal/apperr"
 	"gymbro/internal/config"
 	"gymbro/internal/database"
 	"gymbro/internal/mcp"
@@ -98,25 +97,14 @@ func newRouter(secret string, sessions sessionReader, h *handlers, health gin.Ha
 	h.registerOAuth(router)
 	// MCP authenticates in its own chain: the challenge header must be set before
 	// authenticate can abort, so a client with an expired token learns where to sign in.
-	router.Any(mcpPath, MCPChallenge(), authenticate(secret, sessions), requireBearerSession(), h.mcpEndpoint())
+	router.Any(mcpPath, mcpChallenge(), authenticate(secret, sessions), requireSession(false), h.mcpEndpoint())
 	router.Use(authenticate(secret, sessions))
 	router.GET(healthPath, health)
 	v1 := router.Group("/v1")
 	h.register(v1.Group("", requireService()), v1.Group("", requireUserAccess()))
 	authGroup := router.Group("/auth")
-	h.registerAuth(authGroup, authGroup.Group("", requireSession()))
+	h.registerAuth(authGroup, authGroup.Group("", requireSession(true)))
 	return router
-}
-
-// requireBearerSession admits only a bearer session; cookies are ambient and not accepted on /mcp.
-func requireBearerSession() gin.HandlerFunc {
-	return guard(func(c *gin.Context) error {
-		p := currentPrincipal(c)
-		if p.userID == 0 || !p.bearer {
-			return apperr.ErrUnauthorized
-		}
-		return nil
-	})
 }
 
 func (h *handlers) mcpEndpoint() gin.HandlerFunc {

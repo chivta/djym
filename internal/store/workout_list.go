@@ -53,13 +53,6 @@ const (
 		LIMIT $4`
 )
 
-// resolveListExercise resolves a name or alias like a save does: alias first.
-var resolveListExercise = `SELECT exercise_id FROM (
-		SELECT exercise_id, 0 AS priority FROM exercise_aliases WHERE user_id = $1 AND alias_key = ` + norm("$2::text") + `
-		UNION ALL
-		SELECT id, 1 FROM exercises WHERE user_id = $1 AND name_key = ` + norm("$2::text") + `
-	) r ORDER BY priority LIMIT 1`
-
 // encodeCursor makes the opaque paging cursor for the last returned workout:
 // base64url (unpadded) of "<performed_on>:<id>".
 func encodeCursor(performedOn string, id int64) string {
@@ -108,13 +101,12 @@ func (s *Store) ListWorkouts(ctx context.Context, userID int64, q apiclient.List
 
 	var exerciseID *int64
 	if q.Exercise != "" {
-		var id int64
-		err := s.pool.QueryRow(ctx, resolveListExercise, userID, q.Exercise).Scan(&id)
+		id, err := lookupExercise(ctx, s.pool, userID, q.Exercise)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apiclient.ListWorkoutsResponse{}, fmt.Errorf("list workouts exercise %q: %w", q.Exercise, apperr.ErrExerciseNotFound)
 		}
 		if err != nil {
-			return apiclient.ListWorkoutsResponse{}, fmt.Errorf("resolve exercise: %w", err)
+			return apiclient.ListWorkoutsResponse{}, err
 		}
 		exerciseID = &id
 	}

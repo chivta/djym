@@ -62,16 +62,16 @@ func (t *tools) createProgram(ctx context.Context, _ *sdk.CallToolRequest, in pr
 }
 
 type updateProgramInput struct {
-	ProgramID         string    `json:"program_id"          jsonschema:"id of the program to replace, from list_programs"`
+	ProgramID         string    `json:"program_id"          jsonschema:"id of the program to replace, from list_programs" validate:"uuid"`
 	ExpectedUpdatedAt time.Time `json:"expected_updated_at" jsonschema:"the program's updated_at exactly as list_programs returned it"`
 	programFields
 }
 
 func (t *tools) updateProgram(ctx context.Context, _ *sdk.CallToolRequest, in updateProgramInput) (*sdk.CallToolResult, apiclient.Program, error) {
 	userID := currentUser(ctx)
-	err := t.validate.Var(in.ProgramID, "uuid")
+	err := t.validate.Struct(in)
 	if err != nil {
-		return nil, apiclient.Program{}, badField(keyProgramID)
+		return nil, apiclient.Program{}, invalid(err)
 	}
 	req := apiclient.UpdateProgramRequest{Name: in.Name, Entries: in.entries(), ExpectedUpdatedAt: in.ExpectedUpdatedAt}
 	err = t.validate.Struct(req)
@@ -90,7 +90,7 @@ func (t *tools) updateProgram(ctx context.Context, _ *sdk.CallToolRequest, in up
 }
 
 type deleteProgramInput struct {
-	ProgramID         string    `json:"program_id"          jsonschema:"id of the program to delete, from list_programs"`
+	ProgramID         string    `json:"program_id"          jsonschema:"id of the program to delete, from list_programs" validate:"uuid"`
 	ExpectedUpdatedAt time.Time `json:"expected_updated_at" jsonschema:"the program's updated_at exactly as list_programs returned it"`
 }
 
@@ -101,9 +101,9 @@ type deleteProgramOutput struct {
 
 func (t *tools) deleteProgram(ctx context.Context, _ *sdk.CallToolRequest, in deleteProgramInput) (*sdk.CallToolResult, deleteProgramOutput, error) {
 	userID := currentUser(ctx)
-	err := t.validate.Var(in.ProgramID, "uuid")
+	err := t.validate.Struct(in)
 	if err != nil {
-		return nil, deleteProgramOutput{}, badField(keyProgramID)
+		return nil, deleteProgramOutput{}, invalid(err)
 	}
 	req := apiclient.DeleteProgramRequest{ExpectedUpdatedAt: in.ExpectedUpdatedAt}
 	err = t.validate.Struct(req)

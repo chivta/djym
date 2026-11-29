@@ -125,10 +125,10 @@ func oauthRouter(t *testing.T, f *oauthStoreFake) *gin.Engine {
 	r := gin.New()
 	h.registerOAuth(r)
 	r.Use(authenticate("bot-secret", f))
-	r.GET("/probe", requireSession(), func(c *gin.Context) {
+	r.GET("/probe", requireSession(true), func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"user_id": currentPrincipal(c).userID})
 	})
-	r.GET("/mcp", MCPChallenge(), requireSession(), func(c *gin.Context) { c.Status(http.StatusOK) })
+	r.GET("/mcp", mcpChallenge(), requireSession(true), func(c *gin.Context) { c.Status(http.StatusOK) })
 	return r
 }
 

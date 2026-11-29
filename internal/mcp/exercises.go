@@ -26,14 +26,18 @@ func (t *tools) listExercises(ctx context.Context, _ *sdk.CallToolRequest, _ str
 	return nil, listExercisesOutput{Exercises: toExerciseOutputs(exercises)}, nil
 }
 
+func toExerciseOutput(ex apiclient.Exercise) exerciseOutput {
+	aliases := ex.Aliases
+	if aliases == nil {
+		aliases = []string{}
+	}
+	return exerciseOutput{Name: ex.Name, Aliases: aliases}
+}
+
 func toExerciseOutputs(exercises []apiclient.Exercise) []exerciseOutput {
 	out := make([]exerciseOutput, len(exercises))
 	for i, ex := range exercises {
-		aliases := ex.Aliases
-		if aliases == nil {
-			aliases = []string{}
-		}
-		out[i] = exerciseOutput{Name: ex.Name, Aliases: aliases}
+		out[i] = toExerciseOutput(ex)
 	}
 	return out
 }
@@ -60,5 +64,5 @@ func (t *tools) replaceExercise(ctx context.Context, _ *sdk.CallToolRequest, in 
 	if err != nil {
 		return nil, replaceExerciseOutput{}, t.fail(ctx, userID, req.CorrectName, err)
 	}
-	return nil, replaceExerciseOutput{Outcome: resp.Outcome, Exercise: toExerciseOutputs([]apiclient.Exercise{resp.Exercise})[0]}, nil
+	return nil, replaceExerciseOutput{Outcome: resp.Outcome, Exercise: toExerciseOutput(resp.Exercise)}, nil
 }

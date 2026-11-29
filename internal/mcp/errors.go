@@ -17,7 +17,10 @@ import (
 	"gymbro/internal/workout"
 )
 
-const maxSuggestions = 5
+const (
+	maxSuggestions = 5
+	tagFromAfterTo = "from_after_to"
+)
 
 const (
 	msgInternal      = "Something went wrong on the server; try again later."
@@ -89,8 +92,8 @@ var fieldHints = map[string]fieldHint{
 	"to":                  {"must be a date in YYYY-MM-DD form", `to: "2025-01-31"`},
 	"performed_on":        {"is required and must be a date in YYYY-MM-DD form", `performed_on: "2025-01-31"`},
 	"type":                {"must be one of: " + strings.Join(workout.Types, ", "), `type: "push"`},
-	"limit":               {"must be a whole number from 1 to 100", "limit: 20"},
-	"name":                {"must be at most 2000 characters", `name: "Push day"`},
+	"limit":               {fmt.Sprintf("must be a whole number from 1 to %d", maxListLimit), "limit: 20"},
+	"name":                {fmt.Sprintf("must be at most %d characters", apiclient.MaxNameCharacters), `name: "Push day"`},
 	"kcal":                {"must be a whole number, 0 or more", "kcal: 450"},
 	"protein_g":           {"must be a whole number, 0 or more", "protein_g: 120"},
 	"raw_text":            {"is required: the workout as free text", `raw_text: "Bench press 80x5, 80x5, 75x6"`},
@@ -101,20 +104,9 @@ var fieldHints = map[string]fieldHint{
 	"entries.sets.reps":   {"must be a whole number, 1 or more", "reps: 8"},
 	"bad_name":            {"is required: the misspelled exercise name", `bad_name: "Bench pres"`},
 	"correct_name":        {"is required: the existing exercise name", `correct_name: "Bench press"`},
-	keyWorkoutID:          {"must be a workout id from search_workouts", "workout_id: 123"},
-	keyProgramID:          {"must be a program id from list_programs", `program_id: "0b9f6c0e-5d4a-4f6e-9a57-2f1d3c1d9e11"`},
+	"workout_id":          {"must be a workout id from search_workouts", "workout_id: 123"},
+	"program_id":          {"must be a program id from list_programs", `program_id: "0b9f6c0e-5d4a-4f6e-9a57-2f1d3c1d9e11"`},
 	"expected_updated_at": {"is required: the program's updated_at exactly as list_programs returned it", `expected_updated_at: "2025-01-31T18:00:00Z"`},
-}
-
-const (
-	keyWorkoutID = "workout_id"
-	keyProgramID = "program_id"
-)
-
-// badField reports a single field that failed a check made outside the validator.
-func badField(key string) error {
-	hint := fieldHints[key]
-	return fmt.Errorf("Invalid input: %s %s, e.g. %s", key, hint.rule, hint.example)
 }
 
 var indexPattern = regexp.MustCompile(`\[\d+\]`)
@@ -127,6 +119,10 @@ func invalid(err error) error {
 	}
 	messages := make([]string, 0, len(failures))
 	for _, f := range failures {
+		if f.Tag() == tagFromAfterTo {
+			messages = append(messages, msgFromAfterTo)
+			continue
+		}
 		display, key := fieldPath(f.Namespace())
 		hint, ok := fieldHints[key]
 		if !ok {

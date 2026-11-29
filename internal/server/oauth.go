@@ -89,9 +89,9 @@ var authorizeErrorPage = template.Must(template.New("authorize-error").Parse(`<!
 // and refresh token rotation. The access token is a regular session, so the
 // bearer authentication of the API accepts it unchanged.
 
-// BaseURL is the public origin the request came in on: Traefik's forwarded
+// baseURL is the public origin the request came in on: Traefik's forwarded
 // scheme and host when present, the request's own otherwise.
-func BaseURL(r *http.Request) string {
+func baseURL(r *http.Request) string {
 	scheme := r.Header.Get(forwardedProtoHeader)
 	if scheme == "" {
 		scheme = schemeHTTP
@@ -106,12 +106,12 @@ func BaseURL(r *http.Request) string {
 	return scheme + "://" + host
 }
 
-// MCPChallenge points a client that fails to authenticate at the protected
+// mcpChallenge points a client that fails to authenticate at the protected
 // resource metadata. The header is set up front because the authentication
 // middleware aborts with its 401 before any later code runs.
-func MCPChallenge() gin.HandlerFunc {
+func mcpChallenge() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Header("WWW-Authenticate", fmt.Sprintf("Bearer resource_metadata=%q", BaseURL(c.Request)+resourceMetadataPath))
+		c.Header("WWW-Authenticate", fmt.Sprintf("Bearer resource_metadata=%q", baseURL(c.Request)+resourceMetadataPath))
 	}
 }
 
@@ -139,7 +139,7 @@ type authServerMetadata struct {
 }
 
 func (h *handlers) authServerMetadata(c *gin.Context) {
-	base := BaseURL(c.Request)
+	base := baseURL(c.Request)
 	c.JSON(http.StatusOK, authServerMetadata{
 		Issuer:                            base,
 		AuthorizationEndpoint:             base + authorizePath,
@@ -158,7 +158,7 @@ type protectedResourceMetadata struct {
 }
 
 func (h *handlers) protectedResourceMetadata(c *gin.Context) {
-	base := BaseURL(c.Request)
+	base := baseURL(c.Request)
 	c.JSON(http.StatusOK, protectedResourceMetadata{Resource: base + mcpPath, AuthorizationServers: []string{base}})
 }
 
@@ -283,10 +283,7 @@ func (h *handlers) authorizeSubmit(c *gin.Context) {
 		return
 	}
 
-	// Compare fixed-size digests so the comparison does not leak the password length.
-	want := sha256.Sum256([]byte(h.mcpPassword))
-	got := sha256.Sum256([]byte(req.Password))
-	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+	if !secretsEqual(req.Password, h.mcpPassword) {
 		renderAuthorizeForm(c, http.StatusUnauthorized, req, authorizeWrongPasswordMsg)
 		return
 	}
@@ -343,11 +340,7 @@ func (h *handlers) checkAuthorizeRequest(c *gin.Context, req authorizeRequest) b
 // redirectToClient sends the browser to the already verified redirect_uri with
 // params and the original state.
 func redirectToClient(c *gin.Context, req authorizeRequest, params url.Values) {
-	target, err := url.Parse(req.RedirectURI)
-	if err != nil {
-		respondWithError(c, fmt.Errorf("parse registered redirect uri: %w", err))
-		return
-	}
+	target, _ := url.Parse(req.RedirectURI)
 	query := target.Query()
 	for name, values := range params {
 		query[name] = values

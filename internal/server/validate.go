@@ -11,6 +11,9 @@ import (
 	"gymbro/internal/workout"
 )
 
+// tagFromAfterTo names the failed from <= to rule.
+const tagFromAfterTo = "from_after_to"
+
 // weightPattern: non-negative decimal with up to two fractional digits that fits numeric(6,2).
 var weightPattern = regexp.MustCompile(`^\d{1,4}(\.\d{1,2})?$`)
 
@@ -33,8 +36,17 @@ func newValidator() (*validator.Validate, error) {
 		return nil, fmt.Errorf("register workout_type: %w", err)
 	}
 
+	v.RegisterStructValidation(validateListRange, apiclient.ListWorkoutsQuery{})
 	v.RegisterStructValidation(validateTimes, apiclient.SaveWorkoutRequest{}, apiclient.UpdateWorkoutRequest{})
 	return v, nil
+}
+
+// validateListRange: from must not be after to.
+func validateListRange(sl validator.StructLevel) {
+	q := sl.Current().Interface().(apiclient.ListWorkoutsQuery)
+	if q.From != "" && q.To != "" && q.From > q.To {
+		sl.ReportError(q.To, "To", "to", tagFromAfterTo, "")
+	}
 }
 
 // validateTimes: started_at and finished_at come together, finished not before started.

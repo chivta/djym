@@ -128,7 +128,7 @@ func (h *handlers) saveWorkout(c *gin.Context) {
 
 // listWorkouts serves one keyset page of workouts, newest first. Limit defaults
 // to 20 and is bounded to 1..100, before is an opaque cursor checked by the
-// store, from and to must not be reversed.
+// store, from and to must not be reversed (checked by the validator).
 func (h *handlers) listWorkouts(c *gin.Context) {
 	userID, ok := h.bindUser(c)
 	if !ok {
@@ -142,10 +142,6 @@ func (h *handlers) listWorkouts(c *gin.Context) {
 	}
 	q.Exercise = trimName(q.Exercise)
 	if !h.valid(c, q) {
-		return
-	}
-	if q.From != "" && q.To != "" && q.From > q.To {
-		respondWithError(c, fmt.Errorf("from after to: %w", apperr.ErrInvalidRequest))
 		return
 	}
 

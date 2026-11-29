@@ -7,6 +7,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"gymbro/internal/apiclient"
 	"gymbro/internal/workout"
 )
 
@@ -48,9 +49,6 @@ const (
 	descListPrograms = "List the caller's workout programs (templates of exercises with set counts and rep targets), sorted by name. " +
 		"Each has id, name, entries and updated_at; pass id and updated_at back to update_program or delete_program."
 
-	descCreateProgram = "Create a workout program. name is 1-2000 characters; entries is 1-100 exercises in order, each with name, set_count (1-100) and optionally either target_reps or both target_reps_min and target_reps_max (1-9999). " +
-		"Returns the program with its id and updated_at."
-
 	descUpdateProgram = "Replace a whole program: name and entries are overwritten with what you send, in the same shape as create_program. " +
 		"program_id and expected_updated_at come from list_programs; if the program changed since, the call fails and you should call list_programs again. Returns the updated program."
 
@@ -61,6 +59,10 @@ const (
 		"Outcome alias_only: bad_name was not an exercise, so only the alias was recorded and future workouts written with it resolve to correct_name. " +
 		"This rewrites history and cannot be undone. Returns the outcome and the resulting exercise with its aliases."
 )
+
+var descCreateProgram = fmt.Sprintf("Create a workout program. name is 1-%d characters; entries is 1-%d exercises in order, each with name, set_count (1-%d) and optionally either target_reps or both target_reps_min and target_reps_max (1-%d). "+
+	"Returns the program with its id and updated_at.",
+	apiclient.MaxNameCharacters, apiclient.MaxProgramExercises, apiclient.MaxProgramSets, apiclient.MaxProgramTargetReps)
 
 var descSearchWorkouts = fmt.Sprintf("Search the caller's workout history, newest first. Use it for any question about past training: a date range, a workout type or one exercise over time "+
 	"(for per-session strength trends prefer exercise_progress). All inputs are optional and combine. "+

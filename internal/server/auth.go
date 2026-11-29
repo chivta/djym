@@ -45,20 +45,16 @@ type sessionReader interface {
 // authenticate checks the bot secret first, then native sessions. A supplied
 // invalid bearer never falls back to an ambient cookie.
 func authenticate(secret string, sessions sessionReader) gin.HandlerFunc {
-	// Compare fixed-size digests so the comparison does not leak the secret length.
-	want := sha256.Sum256([]byte(secret))
-
 	return func(c *gin.Context) {
 		var p principal
 		headers := c.Request.Header.Values("Authorization")
 		if len(headers) != 0 {
 			tok, ok := strings.CutPrefix(headers[0], bearerPrefix)
-			got := sha256.Sum256([]byte(tok))
 			if len(headers) != 1 || !ok || tok == "" {
 				abortWithError(c, apperr.ErrUnauthorized)
 				return
 			}
-			if subtle.ConstantTimeCompare(got[:], want[:]) == 1 {
+			if secretsEqual(tok, secret) {
 				p.service = true
 			} else {
 				if strings.ContainsAny(tok, " \t\r\n") {
@@ -89,6 +85,13 @@ func authenticate(secret string, sessions sessionReader) gin.HandlerFunc {
 		c.Set(principalKey, p)
 		c.Next()
 	}
+}
+
+// secretsEqual compares fixed-size digests so the comparison does not leak the secret length.
+func secretsEqual(got, want string) bool {
+	gotSum := sha256.Sum256([]byte(got))
+	wantSum := sha256.Sum256([]byte(want))
+	return subtle.ConstantTimeCompare(gotSum[:], wantSum[:]) == 1
 }
 
 func currentPrincipal(c *gin.Context) principal {
@@ -124,10 +127,12 @@ func requireService() gin.HandlerFunc {
 	})
 }
 
-// requireSession admits only a valid user cookie or native bearer session.
-func requireSession() gin.HandlerFunc {
+// requireSession admits only a valid user session: a bearer one, or also a cookie one
+// when allowCookie is set. Cookies are ambient and not accepted on /mcp.
+func requireSession(allowCookie bool) gin.HandlerFunc {
 	return guard(func(c *gin.Context) error {
-		if currentPrincipal(c).userID == 0 {
+		p := currentPrincipal(c)
+		if p.userID == 0 || !allowCookie && !p.bearer {
 			return apperr.ErrUnauthorized
 		}
 		return nil

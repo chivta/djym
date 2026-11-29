@@ -47,21 +47,40 @@ func (s *Store) CreateWorkout(ctx context.Context, userID int64, req apiclient.S
 	return resp, nil
 }
 
+// querier is what both pgx.Tx and the pool satisfy.
+type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// lookupExercise applies the read-only resolution order: alias target, then exercise by key.
+// A name matching neither is pgx.ErrNoRows.
+func lookupExercise(ctx context.Context, q querier, userID int64, name string) (int64, error) {
+	var id int64
+	err := q.QueryRow(ctx, selectAliasTarget, userID, name).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("resolve alias: %w", err)
+	}
+	err = q.QueryRow(ctx, selectExerciseByName, userID, name).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("resolve exercise: %w", err)
+	}
+	return 0, pgx.ErrNoRows
+}
+
 // resolveExercise applies the resolution order: alias target, exercise by key, new exercise.
 func resolveExercise(ctx context.Context, tx pgx.Tx, userID int64, name string) (id int64, created bool, err error) {
-	err = tx.QueryRow(ctx, selectAliasTarget, userID, name).Scan(&id)
+	id, err = lookupExercise(ctx, tx, userID, name)
 	if err == nil {
 		return id, false, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return 0, false, fmt.Errorf("resolve alias: %w", err)
-	}
-	err = tx.QueryRow(ctx, selectExerciseByName, userID, name).Scan(&id)
-	if err == nil {
-		return id, false, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return 0, false, fmt.Errorf("resolve exercise: %w", err)
+		return 0, false, err
 	}
 	return ensureExercise(ctx, tx, userID, name)
 }

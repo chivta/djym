@@ -84,7 +84,7 @@ func mobileRouter(t *testing.T, f *mobileStoreFake) *gin.Engine {
 	v1 := r.Group("/v1")
 	h.register(v1.Group("", requireService()), v1.Group("", requireUserAccess()))
 	auth := r.Group("/auth")
-	h.registerAuth(auth, auth.Group("", requireSession()))
+	h.registerAuth(auth, auth.Group("", requireSession(true)))
 	return r
 }
 
@@ -109,21 +109,22 @@ func request(r http.Handler, method, path, body, auth, cookie, csrf, contentType
 
 func TestNativeAuthentication(t *testing.T) {
 	tests := []struct {
-		name, auth, cookie, path string
-		status                   int
+		name, method, auth, cookie, path string
+		status                           int
 	}{
-		{"native me", "Bearer native", "", "/auth/me", 200},
-		{"cookie me", "", "cookie", "/auth/me", 200},
-		{"unknown no cookie fallback", "Bearer unknown", "cookie", "/auth/me", 401},
-		{"expired no cookie fallback", "Bearer expired", "cookie", "/auth/me", 401},
-		{"malformed no fallback", "Basic native", "cookie", "/auth/me", 401},
-		{"empty bearer", "Bearer ", "cookie", "/auth/me", 401},
-		{"extra bearer words", "Bearer native other", "cookie", "/auth/me", 401},
-		{"bot no user session", "Bearer bot-secret", "", "/auth/me", 401},
+		{"native me", "GET", "Bearer native", "", "/auth/me", 200},
+		{"cookie me", "GET", "", "cookie", "/auth/me", 200},
+		{"unknown no cookie fallback", "GET", "Bearer unknown", "cookie", "/auth/me", 401},
+		{"expired no cookie fallback", "GET", "Bearer expired", "cookie", "/auth/me", 401},
+		{"malformed no fallback", "GET", "Basic native", "cookie", "/auth/me", 401},
+		{"empty bearer", "GET", "Bearer ", "cookie", "/auth/me", 401},
+		{"extra bearer words", "GET", "Bearer native other", "cookie", "/auth/me", 401},
+		{"bot no user session", "GET", "Bearer bot-secret", "", "/auth/me", 401},
+		{"native no service permissions", "POST", "Bearer native", "", "/v1/users/1/exercises/replace", 403},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			w := request(mobileRouter(t, &mobileStoreFake{}), "GET", tt.path, "", tt.auth, tt.cookie, "", "")
+			w := request(mobileRouter(t, &mobileStoreFake{}), tt.method, tt.path, "", tt.auth, tt.cookie, "", "")
 			if w.Code != tt.status {
 				t.Fatalf("status %d: %s", w.Code, w.Body.String())
 			}
