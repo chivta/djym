@@ -66,7 +66,7 @@ func (b *Bot) recoverWorkoutID(ctx context.Context, userID int64, source, ref st
 	var id int64
 	cursor := ""
 	for page := 0; page < 10; page++ {
-		resp, err := b.api.ListWorkouts(ctx, userID, 100, cursor)
+		resp, err := b.api.ListWorkouts(ctx, userID, apiclient.ListWorkoutsQuery{Limit: 100, Before: cursor})
 		if err != nil {
 			return 0, err
 		}

@@ -41,20 +41,13 @@ type handlerStore interface {
 	CreateWorkout(context.Context, int64, apiclient.SaveWorkoutRequest) (apiclient.SaveWorkoutResponse, error)
 	UpdateWorkout(context.Context, int64, int64, apiclient.UpdateWorkoutRequest) (apiclient.SaveWorkoutResponse, error)
 	DeleteWorkout(context.Context, int64, int64) error
-	ListWorkouts(context.Context, int64, int, string) (apiclient.ListWorkoutsResponse, error)
+	ListWorkouts(context.Context, int64, apiclient.ListWorkoutsQuery) (apiclient.ListWorkoutsResponse, error)
 	ListExercises(context.Context, int64) ([]apiclient.Exercise, error)
 	ReplaceExercise(context.Context, int64, string, string) (apiclient.ReplaceExerciseResponse, error)
 }
 
 type userURI struct {
 	ID int64 `uri:"id" validate:"required,gt=0"`
-}
-
-// listWorkoutsQuery: limit defaults to 20 and is bounded to 1..100 (struct tags
-// cannot reference constants); before is an opaque cursor checked by the store.
-type listWorkoutsQuery struct {
-	Limit  int    `form:"limit,default=20" validate:"gte=1,lte=100"`
-	Before string `form:"before"`
 }
 
 // register mounts the /v1 routes. service admits only the bot; userAccess
@@ -69,7 +62,7 @@ func (h *handlers) register(service, userAccess *gin.RouterGroup) {
 	writes.POST("/users/:id/programs", h.createProgram)
 	writes.PUT("/users/:id/programs/:program_id", h.updateProgram)
 	writes.DELETE("/users/:id/programs/:program_id", h.deleteProgram)
-	service.GET("/users/:id/exercises", h.listExercises)
+	userAccess.GET("/users/:id/exercises", h.listExercises)
 	service.POST("/users/:id/exercises/replace", h.replaceExercise)
 	service.POST("/auth/telegram/confirm", h.confirmTelegram)
 	userAccess.GET("/users/:id/workouts", h.listWorkouts)
@@ -123,23 +116,30 @@ func (h *handlers) saveWorkout(c *gin.Context) {
 	c.JSON(http.StatusCreated, resp)
 }
 
-// listWorkouts serves one keyset page of workouts, newest first.
+// listWorkouts serves one keyset page of workouts, newest first. Limit defaults
+// to 20 and is bounded to 1..100, before is an opaque cursor checked by the
+// store, from and to must not be reversed.
 func (h *handlers) listWorkouts(c *gin.Context) {
 	userID, ok := h.bindUser(c)
 	if !ok {
 		return
 	}
-	var q listWorkoutsQuery
+	var q apiclient.ListWorkoutsQuery
 	err := c.ShouldBindQuery(&q)
 	if err != nil {
 		respondWithError(c, fmt.Errorf("bind query: %v: %w", err, apperr.ErrInvalidRequest))
 		return
 	}
+	q.Exercise = trimName(q.Exercise)
 	if !h.valid(c, q) {
 		return
 	}
+	if q.From != "" && q.To != "" && q.From > q.To {
+		respondWithError(c, fmt.Errorf("from after to: %w", apperr.ErrInvalidRequest))
+		return
+	}
 
-	resp, err := h.store.ListWorkouts(c.Request.Context(), userID, q.Limit, q.Before)
+	resp, err := h.store.ListWorkouts(c.Request.Context(), userID, q)
 	if err != nil {
 		respondWithError(c, err)
 		return

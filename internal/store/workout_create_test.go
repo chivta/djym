@@ -33,15 +33,15 @@ func TestCreateWorkoutDuplicateSourcePostgres(t *testing.T) {
 			t.Fatalf("duplicate: %+v %v", next, err)
 		}
 	}
-	page, err := s.ListWorkouts(ctx, user, 1, "")
+	page, err := s.ListWorkouts(ctx, user, apiclient.ListWorkoutsQuery{Limit: 1})
 	if err != nil || len(page.Workouts) != 1 || page.NextCursor == nil {
 		t.Fatalf("page: %+v %v", page, err)
 	}
-	second, err := s.ListWorkouts(ctx, user, 1, *page.NextCursor)
+	second, err := s.ListWorkouts(ctx, user, apiclient.ListWorkoutsQuery{Limit: 1, Before: *page.NextCursor})
 	if err != nil || len(second.Workouts) != 1 || second.Workouts[0].ID == page.Workouts[0].ID || second.NextCursor == nil {
 		t.Fatalf("second: %+v %v", second, err)
 	}
-	third, err := s.ListWorkouts(ctx, user, 1, *second.NextCursor)
+	third, err := s.ListWorkouts(ctx, user, apiclient.ListWorkoutsQuery{Limit: 1, Before: *second.NextCursor})
 	if err != nil || len(third.Workouts) != 1 || third.Workouts[0].ID != first.WorkoutID || third.NextCursor != nil || third.Workouts[0].Note == nil || *third.Workouts[0].Note != "note" {
 		t.Fatalf("original changed: %+v %v", third, err)
 	}

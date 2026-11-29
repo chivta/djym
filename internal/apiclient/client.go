@@ -57,11 +57,14 @@ func (c *Client) DeleteWorkout(ctx context.Context, userID, workoutID int64) err
 }
 
 // ListWorkouts returns one page of the user's workouts, newest first. Pass the
-// previous response's NextCursor as before, or "" for the first page.
-func (c *Client) ListWorkouts(ctx context.Context, userID int64, limit int, before string) (ListWorkoutsResponse, error) {
-	query := url.Values{"limit": {strconv.Itoa(limit)}}
-	if before != "" {
-		query.Set("before", before)
+// previous response's NextCursor as q.Before, or "" for the first page; empty
+// filter fields are not sent.
+func (c *Client) ListWorkouts(ctx context.Context, userID int64, q ListWorkoutsQuery) (ListWorkoutsResponse, error) {
+	query := url.Values{"limit": {strconv.Itoa(q.Limit)}}
+	for key, value := range map[string]string{"before": q.Before, "from": q.From, "to": q.To, "type": q.Type, "exercise": q.Exercise} {
+		if value != "" {
+			query.Set(key, value)
+		}
 	}
 	var resp ListWorkoutsResponse
 	err := c.do(ctx, http.MethodGet, fmt.Sprintf("/v1/users/%d/workouts?%s", userID, query.Encode()), nil, &resp)

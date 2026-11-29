@@ -146,6 +146,20 @@ type WorkoutEntry struct {
 	Sets          []Set  `json:"sets"`
 }
 
+// ListWorkoutsQuery selects one page of workouts. Limit is 1..100 and defaults
+// to 20 on the wire; Before is an opaque cursor from a previous NextCursor. The
+// optional From and To (YYYY-MM-DD, inclusive), Type and Exercise (a name or an
+// alias) narrow the page; with Exercise only workouts that have an entry of it
+// are listed, each carrying just those entries.
+type ListWorkoutsQuery struct {
+	Limit    int    `form:"limit,default=20" validate:"gte=1,lte=100"`
+	Before   string `form:"before"`
+	From     string `form:"from"     validate:"omitempty,datetime=2006-01-02"`
+	To       string `form:"to"       validate:"omitempty,datetime=2006-01-02"`
+	Type     string `form:"type"     validate:"omitempty,workout_type"`
+	Exercise string `form:"exercise"`
+}
+
 // ListWorkoutsResponse is one page of workouts, newest first. NextCursor is the
 // opaque value to pass as `before` for the next page, null on the last page.
 type ListWorkoutsResponse struct {

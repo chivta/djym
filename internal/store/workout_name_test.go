@@ -16,7 +16,7 @@ func TestWorkoutNamePostgres(t *testing.T) {
 	}
 	read := func() apiclient.Workout {
 		t.Helper()
-		page, err := s.ListWorkouts(ctx, user, 10, "")
+		page, err := s.ListWorkouts(ctx, user, apiclient.ListWorkoutsQuery{Limit: 10})
 		if err != nil || len(page.Workouts) != 1 {
 			t.Fatalf("list: %+v %v", page, err)
 		}

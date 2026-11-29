@@ -206,6 +206,16 @@
               }
             }
           },
+          "404": {
+            "description": "Unknown exercise (exercise_not_found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal error (internal).",
             "content": {
@@ -246,9 +256,43 @@
               "type": "string"
             },
             "description": "Opaque next_cursor from a previous response."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Inclusive lower bound on performed_on, YYYY-MM-DD."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Inclusive upper bound on performed_on, YYYY-MM-DD; must not be before from."
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Workout type, case-insensitive."
+          },
+          {
+            "name": "exercise",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exercise name or alias. Lists only workouts having an entry of it, each with only those entries; positions keep their original values. Unknown names return 404 exercise_not_found."
           }
         ],
-        "description": "Newest first by performed_on, then workout ID descending. An unknown user yields an empty page."
+        "description": "Newest first by performed_on, then workout ID descending. An unknown user yields an empty page. Filters combine and work with keyset paging."
       },
       "post": {
         "operationId": "saveWorkout",
@@ -1103,6 +1147,12 @@
         "security": [
           {
             "ServiceBearer": []
+          },
+          {
+            "SessionBearer": []
+          },
+          {
+            "SessionCookie": []
           }
         ],
         "responses": {

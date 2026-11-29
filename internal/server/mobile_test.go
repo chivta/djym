@@ -119,7 +119,6 @@ func TestNativeAuthentication(t *testing.T) {
 		{"malformed no fallback", "Basic native", "cookie", "/auth/me", 401},
 		{"empty bearer", "Bearer ", "cookie", "/auth/me", 401},
 		{"extra bearer words", "Bearer native other", "cookie", "/auth/me", 401},
-		{"native no service permissions", "Bearer native", "", "/v1/users/1/exercises", 403},
 		{"bot no user session", "Bearer bot-secret", "", "/auth/me", 401},
 	}
 	for _, tt := range tests {

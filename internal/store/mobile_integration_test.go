@@ -92,7 +92,7 @@ func TestWorkoutReplacementPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	page, err := s.ListWorkouts(ctx, user, 10, "")
+	page, err := s.ListWorkouts(ctx, user, apiclient.ListWorkoutsQuery{Limit: 10})
 	if err != nil || len(page.Workouts) != 1 {
 		t.Fatalf("list: %+v %v", page, err)
 	}
@@ -105,7 +105,7 @@ func TestWorkoutReplacementPostgres(t *testing.T) {
 	if _, err := s.UpdateWorkout(ctx, user, w.ID, invalid); err == nil {
 		t.Fatal("invalid set accepted")
 	}
-	page, err = s.ListWorkouts(ctx, user, 10, "")
+	page, err = s.ListWorkouts(ctx, user, apiclient.ListWorkoutsQuery{Limit: 10})
 	if err != nil || !page.Workouts[0].UpdatedAt.Equal(w.UpdatedAt) || len(page.Workouts[0].Entries[0].Sets) != 0 {
 		t.Fatalf("rollback: %+v %v", page, err)
 	}

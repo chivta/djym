@@ -49,7 +49,7 @@ func TestWorkoutCRUDRequests(t *testing.T) {
 	if _, err := c.CreateWorkout(ctx, 12, SaveWorkoutRequest{PerformedOn: "2026-10-01", RawText: "raw", Source: "test", SourceRef: "ref"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.ListWorkouts(ctx, 12, 20, ""); err != nil {
+	if _, err := c.ListWorkouts(ctx, 12, ListWorkoutsQuery{Limit: 20}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.UpdateWorkout(ctx, 12, 34, UpdateWorkoutRequest{PerformedOn: "2026-10-02", RawText: "edited"}); err != nil {

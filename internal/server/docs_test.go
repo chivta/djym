@@ -110,7 +110,6 @@ func TestOpenAPIRouteCoverageAndAuthentication(t *testing.T) {
 	serviceOnly := map[string]bool{
 		"POST /v1/identities/resolve":           true,
 		"POST /v1/auth/telegram/confirm":        true,
-		"GET /v1/users/{id}/exercises":          true,
 		"POST /v1/users/{id}/exercises/replace": true,
 	}
 	for _, route := range r.Routes() {
