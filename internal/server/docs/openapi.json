@@ -1220,7 +1220,7 @@
             "description": "Internal user ID, not Telegram ID."
           }
         ],
-        "description": "An unknown user yields an empty list. Service credentials only."
+        "description": "An unknown user yields an empty list. Service credentials or a session of the same user."
       }
     },
     "/v1/users/{id}/exercises/replace": {

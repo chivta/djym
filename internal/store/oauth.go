@@ -15,13 +15,15 @@ const (
 	insertOAuthClient = `INSERT INTO oauth_clients (client_id, client_name, redirect_uris) VALUES ($1, $2, $3)`
 	selectOAuthClient = `SELECT client_name, redirect_uris FROM oauth_clients WHERE client_id = $1`
 
-	insertOAuthCode = `INSERT INTO oauth_codes (code_hash, client_id, redirect_uri, code_challenge, user_id, expires_at)
+	deleteExpiredOAuthCodes = `DELETE FROM oauth_codes WHERE expires_at <= now() OR consumed`
+	insertOAuthCode         = `INSERT INTO oauth_codes (code_hash, client_id, redirect_uri, code_challenge, user_id, expires_at)
 		VALUES ($1, $2, $3, $4, $5, now() + $6::interval)`
 	consumeOAuthCode = `UPDATE oauth_codes SET consumed = true
 		WHERE code_hash = $1 AND NOT consumed AND expires_at > now()
 		RETURNING client_id, redirect_uri, code_challenge, user_id`
 
-	insertOAuthRefresh = `INSERT INTO oauth_refresh_tokens (token_hash, client_id, user_id, expires_at)
+	deleteExpiredOAuthRefresh = `DELETE FROM oauth_refresh_tokens WHERE expires_at <= now()`
+	insertOAuthRefresh        = `INSERT INTO oauth_refresh_tokens (token_hash, client_id, user_id, expires_at)
 		VALUES ($1, $2, $3, now() + $4::interval)`
 	deleteOAuthRefresh = `DELETE FROM oauth_refresh_tokens
 		WHERE token_hash = $1 AND client_id = $2 AND expires_at > now()
@@ -83,9 +85,19 @@ func (s *Store) OAuthClient(ctx context.Context, id string) (OAuthClient, error)
 // CreateOAuthCode stores an authorization code for grant, valid for ttl, and returns it.
 func (s *Store) CreateOAuthCode(ctx context.Context, grant OAuthGrant, ttl time.Duration) (string, error) {
 	code := token.New()
-	_, err := s.pool.Exec(ctx, insertOAuthCode, token.Hash(code), grant.ClientID, grant.RedirectURI, grant.CodeChallenge, grant.UserID, ttl)
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, deleteExpiredOAuthCodes)
+		if err != nil {
+			return fmt.Errorf("delete expired oauth codes: %w", err)
+		}
+		_, err = tx.Exec(ctx, insertOAuthCode, token.Hash(code), grant.ClientID, grant.RedirectURI, grant.CodeChallenge, grant.UserID, ttl)
+		if err != nil {
+			return fmt.Errorf("insert oauth code: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		return "", mapPgError(fmt.Errorf("insert oauth code: %w", err))
+		return "", mapPgError(err)
 	}
 	return code, nil
 }
@@ -145,7 +157,11 @@ func (s *Store) RotateOAuthRefreshToken(ctx context.Context, refreshToken, clien
 
 func issueOAuthTokens(ctx context.Context, tx pgx.Tx, userID int64, clientID string, accessTTL, refreshTTL time.Duration) (OAuthTokens, error) {
 	tokens := OAuthTokens{Session: Session{Token: token.New(), UserID: userID}, RefreshToken: token.New()}
-	err := tx.QueryRow(ctx, insertSession, token.Hash(tokens.Session.Token), userID, accessTTL).Scan(&tokens.Session.ExpiresAt)
+	_, err := tx.Exec(ctx, deleteExpiredOAuthRefresh)
+	if err != nil {
+		return OAuthTokens{}, fmt.Errorf("delete expired oauth refresh tokens: %w", err)
+	}
+	err = tx.QueryRow(ctx, insertSession, token.Hash(tokens.Session.Token), userID, accessTTL).Scan(&tokens.Session.ExpiresAt)
 	if err != nil {
 		return OAuthTokens{}, fmt.Errorf("insert session: %w", err)
 	}

@@ -41,41 +41,34 @@ type exerciseProgressOutput struct {
 
 func (t *tools) exerciseProgress(ctx context.Context, _ *sdk.CallToolRequest, in exerciseProgressInput) (*sdk.CallToolResult, exerciseProgressOutput, error) {
 	userID := currentUser(ctx)
-	q := apiclient.ListWorkoutsQuery{Limit: progressPageSize, From: in.From, To: in.To, Exercise: t.trimName(in.Exercise)}
-	if q.Exercise == "" {
+	if t.trimName(in.Exercise) == "" {
 		return nil, exerciseProgressOutput{}, errors.New(`exercise is required: an exercise name or alias, e.g. exercise: "Bench press"`)
 	}
-	err := t.validate.Struct(q)
+	q, err := t.listQuery(searchWorkoutsInput{Limit: progressPageSize, From: in.From, To: in.To, Exercise: in.Exercise})
 	if err != nil {
-		return nil, exerciseProgressOutput{}, invalid(err)
-	}
-	if q.From != "" && q.To != "" && q.From > q.To {
-		return nil, exerciseProgressOutput{}, errors.New(msgFromAfterTo)
+		return nil, exerciseProgressOutput{}, err
 	}
 
-	var workouts []apiclient.Workout
+	sessions := []progressSession{}
 	for {
 		page, err := t.store.ListWorkouts(ctx, userID, q)
 		if err != nil {
 			return nil, exerciseProgressOutput{}, t.fail(ctx, userID, q.Exercise, err)
 		}
-		workouts = append(workouts, page.Workouts...)
+		for _, w := range page.Workouts {
+			session, err := newSession(w)
+			if err != nil {
+				return nil, exerciseProgressOutput{}, t.fail(ctx, userID, q.Exercise, err)
+			}
+			sessions = append(sessions, session)
+		}
 		if page.NextCursor == nil {
 			break
 		}
 		q.Before = *page.NextCursor
 	}
-	slices.Reverse(workouts)
-
-	out := exerciseProgressOutput{Sessions: make([]progressSession, 0, len(workouts))}
-	for _, w := range workouts {
-		session, err := newSession(w)
-		if err != nil {
-			return nil, exerciseProgressOutput{}, t.fail(ctx, userID, q.Exercise, err)
-		}
-		out.Sessions = append(out.Sessions, session)
-	}
-	return nil, out, nil
+	slices.Reverse(sessions)
+	return nil, exerciseProgressOutput{Sessions: sessions}, nil
 }
 
 func newSession(w apiclient.Workout) (progressSession, error) {

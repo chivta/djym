@@ -32,12 +32,12 @@ var knownErrors = []struct {
 	err *apperr.AppError
 	msg string
 }{
-	{apperr.ErrWorkoutNotFound, "Workout not found: use search_workouts to find the id of one of your workouts."},
-	{apperr.ErrProgramNotFound, "Program not found: use list_programs to find the id of one of your programs."},
+	{apperr.ErrWorkoutNotFound, "Workout not found: use search_workouts to find the id of one of your workouts, then retry, e.g. workout_id: 123."},
+	{apperr.ErrProgramNotFound, "Program not found: use list_programs to find the id of one of your programs, then retry, e.g. program_id: \"0b9f6c0e-5d4a-4f6e-9a57-2f1d3c1d9e11\"."},
 	{apperr.ErrSameExercise, `bad_name and correct_name are the same exercise, so there is nothing to replace. Use two different names, e.g. bad_name: "Bench pres", correct_name: "Bench press".`},
-	{apperr.ErrBadNameIsAlias, "bad_name is already an alias of an exercise, so that spelling is already fixed. Call list_exercises to see the aliases."},
-	{apperr.ErrConflict, "The record changed since you read it, or clashes with existing data: read it again (list_programs or search_workouts) and retry with the fresh values."},
-	{apperr.ErrInvalidRequest, "The request was rejected as invalid: check the field formats in the tool description."},
+	{apperr.ErrBadNameIsAlias, "bad_name is already an alias of an exercise, so that spelling is already fixed. Call list_exercises to see the aliases, then use the exercise name itself, e.g. bad_name: \"Bench pres\", correct_name: \"Bench press\"."},
+	{apperr.ErrConflict, "The record changed since you read it, or clashes with existing data: read it again (list_programs or search_workouts) and retry with the fresh values, e.g. call list_programs, then resend with its expected_updated_at: \"2025-01-31T18:00:00Z\"."},
+	{apperr.ErrInvalidRequest, "The request was rejected as invalid: check the field formats in the tool description, e.g. performed_on: \"2025-01-31\", limit: 20."},
 }
 
 // fail turns a store error into text the agent can act on; anything
