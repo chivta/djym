@@ -18,3 +18,36 @@ spec:
                 name: api
                 port:
                   name: http
+---
+# MCP and its OAuth endpoints must be served at the origin root, unstripped.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mcp
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: gymbro.chivtar.dev
+      http:
+        paths:
+          - path: /mcp
+            pathType: Exact
+            backend:
+              service:
+                name: api
+                port:
+                  name: http
+          - path: /.well-known
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  name: http
+          - path: /oauth
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  name: http

@@ -32,6 +32,8 @@ spec:
               value: "true"
             - name: BOT_USERNAME
               value: djymbot
+            - name: ALLOWED_TELEGRAM_USER_ID
+              value: "685751256"
           ports:
             - name: http
               containerPort: 8090
