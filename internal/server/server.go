@@ -37,7 +37,14 @@ func Run(ctx context.Context, cfg config.Config) error {
 		return fmt.Errorf("create validator: %w", err)
 	}
 	st := store.New(db)
-	h := &handlers{store: st, validate: validate, botUsername: cfg.BotUsername, cookieSecure: cfg.CookieSecure}
+	h := &handlers{
+		store:                 st,
+		validate:              validate,
+		botUsername:           cfg.BotUsername,
+		cookieSecure:          cfg.CookieSecure,
+		mcpPassword:           cfg.MCPPassword,
+		allowedTelegramUserID: cfg.AllowedTelegramUserID,
+	}
 
 	router := newRouter(cfg.APISecret, st, h, func(c *gin.Context) {
 		if db.Ping(c.Request.Context()) != nil {
@@ -86,6 +93,7 @@ func newRouter(secret string, sessions sessionReader, h *handlers, health gin.Ha
 	router.Use(gin.Recovery())
 	registerDocs(router)
 	registerWeb(router)
+	h.registerOAuth(router)
 	router.Use(authenticate(secret, sessions))
 	router.GET(healthPath, health)
 	v1 := router.Group("/v1")

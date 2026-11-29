@@ -17,6 +17,10 @@ type Config struct {
 	BotUsername string `env:"BOT_USERNAME" validate:"required,excludes=@"`
 	// CookieSecure sets Secure on auth cookies. Disable only for local HTTP.
 	CookieSecure bool `env:"COOKIE_SECURE" envDefault:"true"`
+	// MCPPassword is the single password that authorizes MCP clients (OAuth sign-in form).
+	MCPPassword string `env:"MCP_PASSWORD" validate:"required,min=32"`
+	// AllowedTelegramUserID is the Telegram user whose djym account MCP clients act as.
+	AllowedTelegramUserID int64 `env:"ALLOWED_TELEGRAM_USER_ID" validate:"required,gt=0"`
 }
 
 // Load reads .env if present, falls back to OS env, and validates the result.

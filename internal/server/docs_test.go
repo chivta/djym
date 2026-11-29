@@ -115,7 +115,8 @@ func TestOpenAPIRouteCoverageAndAuthentication(t *testing.T) {
 	for _, route := range r.Routes() {
 		_, publicAsset := webRoutes[route.Path]
 		// Public app assets are tested separately; OpenAPI describes the API.
-		if strings.HasPrefix(route.Path, "/swagger") || publicAsset {
+		if strings.HasPrefix(route.Path, "/swagger") || strings.HasPrefix(route.Path, "/oauth/") ||
+			strings.HasPrefix(route.Path, "/.well-known/") || publicAsset {
 			continue
 		}
 		path := route.Path

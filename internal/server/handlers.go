@@ -25,6 +25,10 @@ type handlers struct {
 	botUsername string
 	// cookieSecure sets the Secure attribute on auth cookies (false only for local HTTP).
 	cookieSecure bool
+	// mcpPassword is the password of the OAuth sign-in form for MCP clients.
+	mcpPassword string
+	// allowedTelegramUserID is the Telegram identity MCP access tokens act as.
+	allowedTelegramUserID int64
 }
 
 // handlerStore is the HTTP consumer boundary; Store implements it directly.
@@ -44,6 +48,12 @@ type handlerStore interface {
 	ListWorkouts(context.Context, int64, apiclient.ListWorkoutsQuery) (apiclient.ListWorkoutsResponse, error)
 	ListExercises(context.Context, int64) ([]apiclient.Exercise, error)
 	ReplaceExercise(context.Context, int64, string, string) (apiclient.ReplaceExerciseResponse, error)
+	RegisterOAuthClient(context.Context, string, []string) (store.OAuthClient, error)
+	OAuthClient(context.Context, string) (store.OAuthClient, error)
+	CreateOAuthCode(context.Context, store.OAuthGrant, time.Duration) (string, error)
+	ConsumeOAuthCode(context.Context, string) (store.OAuthGrant, error)
+	IssueOAuthTokens(context.Context, int64, string, time.Duration, time.Duration) (store.OAuthTokens, error)
+	RotateOAuthRefreshToken(context.Context, string, string, time.Duration, time.Duration) (store.OAuthTokens, error)
 }
 
 type userURI struct {

@@ -1,0 +1,492 @@
+package server
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"html/template"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"gymbro/internal/store"
+)
+
+const (
+	authCodeTTL     = 10 * time.Minute
+	refreshTokenTTL = 90 * 24 * time.Hour
+
+	mcpPath                = "/mcp"
+	authServerMetadataPath = "/.well-known/oauth-authorization-server"
+	resourceMetadataPath   = "/.well-known/oauth-protected-resource"
+	registerPath           = "/oauth/register"
+	authorizePath          = "/oauth/authorize"
+	tokenPath              = "/oauth/token"
+
+	responseTypeCode     = "code"
+	challengeMethodS256  = "S256"
+	grantAuthCode        = "authorization_code"
+	grantRefreshToken    = "refresh_token"
+	tokenTypeBearer      = "Bearer"
+	authMethodNone       = "none"
+	forwardedProtoHeader = "X-Forwarded-Proto"
+	forwardedHostHeader  = "X-Forwarded-Host"
+	htmlContentType      = "text/html; charset=utf-8"
+	loopbackHostname     = "localhost"
+	schemeHTTP           = "http"
+	schemeHTTPS          = "https"
+
+	errInvalidRequest         = "invalid_request"
+	errInvalidClient          = "invalid_client"
+	errInvalidGrant           = "invalid_grant"
+	errUnsupportedGrantType   = "unsupported_grant_type"
+	errUnsupportedRespType    = "unsupported_response_type"
+	errInvalidRedirectURI     = "invalid_redirect_uri"
+	errInvalidClientMetadata  = "invalid_client_metadata"
+	authorizePasswordField    = "password"
+	authorizeWrongPasswordMsg = "Wrong password."
+)
+
+// codeChallengePattern is an unpadded base64url SHA-256 digest (RFC 7636 S256).
+var codeChallengePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+
+var (
+	grantTypesSupported    = []string{grantAuthCode, grantRefreshToken}
+	responseTypesSupported = []string{responseTypeCode}
+)
+
+var authorizePage = template.Must(template.New("authorize").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in</title></head>
+<body style="font-family: sans-serif; max-width: 20rem; margin: 4rem auto;">
+<form method="post" action="{{.Action}}">
+<h1>Sign in</h1>
+{{if .Error}}<p style="color: #b00020">{{.Error}}</p>{{end}}
+{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{end}}<input type="password" name="password" placeholder="Password" autofocus required style="width: 100%; padding: 0.5rem; box-sizing: border-box;">
+<button type="submit" style="margin-top: 1rem; padding: 0.5rem 1rem;">Continue</button>
+</form></body></html>`))
+
+var authorizeErrorPage = template.Must(template.New("authorize-error").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Authorization failed</title></head>
+<body style="font-family: sans-serif; max-width: 20rem; margin: 4rem auto;">
+<h1>Authorization failed</h1>
+<p>{{.}}</p>
+</body></html>`))
+
+// Single-user OAuth 2.1 authorization server for MCP clients: dynamic client
+// registration, authorization code with S256 PKCE behind the one MCP_PASSWORD,
+// and refresh token rotation. The access token is a regular session, so the
+// bearer authentication of the API accepts it unchanged.
+
+// BaseURL is the public origin the request came in on: Traefik's forwarded
+// scheme and host when present, the request's own otherwise.
+func BaseURL(r *http.Request) string {
+	scheme := r.Header.Get(forwardedProtoHeader)
+	if scheme == "" {
+		scheme = schemeHTTP
+		if r.TLS != nil {
+			scheme = schemeHTTPS
+		}
+	}
+	host := r.Header.Get(forwardedHostHeader)
+	if host == "" {
+		host = r.Host
+	}
+	return scheme + "://" + host
+}
+
+// MCPChallenge points a client that fails to authenticate at the protected
+// resource metadata. The header is set up front because the authentication
+// middleware aborts with its 401 before any later code runs.
+func MCPChallenge() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("WWW-Authenticate", fmt.Sprintf("Bearer resource_metadata=%q", BaseURL(c.Request)+resourceMetadataPath))
+	}
+}
+
+// registerOAuth mounts the OAuth routes. It runs before authenticate is
+// installed: a stale Authorization header must not block the flow.
+func (h *handlers) registerOAuth(router *gin.Engine) {
+	router.GET(authServerMetadataPath, h.authServerMetadata)
+	router.GET(resourceMetadataPath, h.protectedResourceMetadata)
+	router.GET(resourceMetadataPath+mcpPath, h.protectedResourceMetadata)
+	router.POST(registerPath, h.registerClient)
+	router.GET(authorizePath, h.authorizeForm)
+	router.POST(authorizePath, h.authorizeSubmit)
+	router.POST(tokenPath, h.token)
+}
+
+type authServerMetadata struct {
+	Issuer                            string   `json:"issuer"`
+	AuthorizationEndpoint             string   `json:"authorization_endpoint"`
+	TokenEndpoint                     string   `json:"token_endpoint"`
+	RegistrationEndpoint              string   `json:"registration_endpoint"`
+	ResponseTypesSupported            []string `json:"response_types_supported"`
+	GrantTypesSupported               []string `json:"grant_types_supported"`
+	CodeChallengeMethodsSupported     []string `json:"code_challenge_methods_supported"`
+	TokenEndpointAuthMethodsSupported []string `json:"token_endpoint_auth_methods_supported"`
+}
+
+func (h *handlers) authServerMetadata(c *gin.Context) {
+	base := BaseURL(c.Request)
+	c.JSON(http.StatusOK, authServerMetadata{
+		Issuer:                            base,
+		AuthorizationEndpoint:             base + authorizePath,
+		TokenEndpoint:                     base + tokenPath,
+		RegistrationEndpoint:              base + registerPath,
+		ResponseTypesSupported:            responseTypesSupported,
+		GrantTypesSupported:               grantTypesSupported,
+		CodeChallengeMethodsSupported:     []string{challengeMethodS256},
+		TokenEndpointAuthMethodsSupported: []string{authMethodNone},
+	})
+}
+
+type protectedResourceMetadata struct {
+	Resource             string   `json:"resource"`
+	AuthorizationServers []string `json:"authorization_servers"`
+}
+
+func (h *handlers) protectedResourceMetadata(c *gin.Context) {
+	base := BaseURL(c.Request)
+	c.JSON(http.StatusOK, protectedResourceMetadata{Resource: base + mcpPath, AuthorizationServers: []string{base}})
+}
+
+type oauthErrorResponse struct {
+	Error string `json:"error"`
+}
+
+func oauthError(c *gin.Context, code string) {
+	c.JSON(http.StatusBadRequest, oauthErrorResponse{Error: code})
+}
+
+type clientRegistrationRequest struct {
+	ClientName   string   `json:"client_name"`
+	RedirectURIs []string `json:"redirect_uris"`
+}
+
+type clientRegistrationResponse struct {
+	ClientID                string   `json:"client_id"`
+	ClientName              string   `json:"client_name"`
+	RedirectURIs            []string `json:"redirect_uris"`
+	GrantTypes              []string `json:"grant_types"`
+	ResponseTypes           []string `json:"response_types"`
+	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method"`
+}
+
+// registerClient is RFC 7591 dynamic registration of public clients.
+func (h *handlers) registerClient(c *gin.Context) {
+	var req clientRegistrationRequest
+	err := c.ShouldBindJSON(&req)
+	if err != nil {
+		oauthError(c, errInvalidClientMetadata)
+		return
+	}
+	if len(req.RedirectURIs) == 0 {
+		oauthError(c, errInvalidRedirectURI)
+		return
+	}
+	for _, uri := range req.RedirectURIs {
+		if !validRedirectURI(uri) {
+			oauthError(c, errInvalidRedirectURI)
+			return
+		}
+	}
+
+	client, err := h.store.RegisterOAuthClient(c.Request.Context(), req.ClientName, req.RedirectURIs)
+	if err != nil {
+		respondWithError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, clientRegistrationResponse{
+		ClientID:                client.ID,
+		ClientName:              client.Name,
+		RedirectURIs:            client.RedirectURIs,
+		GrantTypes:              grantTypesSupported,
+		ResponseTypes:           responseTypesSupported,
+		TokenEndpointAuthMethod: authMethodNone,
+	})
+}
+
+// validRedirectURI admits https, and http only on a loopback host for native clients.
+func validRedirectURI(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" {
+		return false
+	}
+	switch u.Scheme {
+	case schemeHTTPS:
+		return true
+	case schemeHTTP:
+		return u.Hostname() == loopbackHostname || net.ParseIP(u.Hostname()).IsLoopback()
+	}
+	return false
+}
+
+type authorizeRequest struct {
+	ClientID            string
+	RedirectURI         string
+	ResponseType        string
+	CodeChallenge       string
+	CodeChallengeMethod string
+	State               string
+	Password            string
+}
+
+type formField struct {
+	Name, Value string
+}
+
+func (r authorizeRequest) hiddenFields() []formField {
+	return []formField{
+		{"client_id", r.ClientID},
+		{"redirect_uri", r.RedirectURI},
+		{"response_type", r.ResponseType},
+		{"code_challenge", r.CodeChallenge},
+		{"code_challenge_method", r.CodeChallengeMethod},
+		{"state", r.State},
+	}
+}
+
+func readAuthorizeRequest(get func(string) string) authorizeRequest {
+	return authorizeRequest{
+		ClientID:            get("client_id"),
+		RedirectURI:         get("redirect_uri"),
+		ResponseType:        get("response_type"),
+		CodeChallenge:       get("code_challenge"),
+		CodeChallengeMethod: get("code_challenge_method"),
+		State:               get("state"),
+	}
+}
+
+func (h *handlers) authorizeForm(c *gin.Context) {
+	req := readAuthorizeRequest(c.Query)
+	if h.checkAuthorizeRequest(c, req) {
+		renderAuthorizeForm(c, http.StatusOK, req, "")
+	}
+}
+
+func (h *handlers) authorizeSubmit(c *gin.Context) {
+	req := readAuthorizeRequest(c.PostForm)
+	req.Password = c.PostForm(authorizePasswordField)
+	if !h.checkAuthorizeRequest(c, req) {
+		return
+	}
+
+	// Compare fixed-size digests so the comparison does not leak the password length.
+	want := sha256.Sum256([]byte(h.mcpPassword))
+	got := sha256.Sum256([]byte(req.Password))
+	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+		renderAuthorizeForm(c, http.StatusUnauthorized, req, authorizeWrongPasswordMsg)
+		return
+	}
+
+	ctx := c.Request.Context()
+	userID, err := h.store.ResolveIdentity(ctx, telegramProvider, strconv.FormatInt(h.allowedTelegramUserID, 10))
+	if err != nil {
+		respondWithError(c, err)
+		return
+	}
+	code, err := h.store.CreateOAuthCode(ctx, store.OAuthGrant{
+		ClientID:      req.ClientID,
+		RedirectURI:   req.RedirectURI,
+		CodeChallenge: req.CodeChallenge,
+		UserID:        userID,
+	}, authCodeTTL)
+	if err != nil {
+		respondWithError(c, err)
+		return
+	}
+	redirectToClient(c, req, url.Values{"code": {code}})
+}
+
+// checkAuthorizeRequest answers the request itself when it is invalid and
+// reports whether the caller may continue. A problem with the client or its
+// redirect_uri shows an error page: that address is not trusted to receive
+// anything. Any other problem is sent back to the verified redirect_uri.
+func (h *handlers) checkAuthorizeRequest(c *gin.Context, req authorizeRequest) bool {
+	client, err := h.store.OAuthClient(c.Request.Context(), req.ClientID)
+	if errors.Is(err, store.ErrOAuthUnknownClient) {
+		renderPage(c, http.StatusBadRequest, authorizeErrorPage, "Unknown client.")
+		return false
+	}
+	if err != nil {
+		respondWithError(c, err)
+		return false
+	}
+	if !slices.Contains(client.RedirectURIs, req.RedirectURI) {
+		renderPage(c, http.StatusBadRequest, authorizeErrorPage, "The redirect address is not registered for this client.")
+		return false
+	}
+
+	switch {
+	case req.ResponseType != responseTypeCode:
+		redirectToClient(c, req, url.Values{"error": {errUnsupportedRespType}})
+	case req.CodeChallengeMethod != challengeMethodS256 || !codeChallengePattern.MatchString(req.CodeChallenge):
+		redirectToClient(c, req, url.Values{"error": {errInvalidRequest}})
+	default:
+		return true
+	}
+	return false
+}
+
+// redirectToClient sends the browser to the already verified redirect_uri with
+// params and the original state.
+func redirectToClient(c *gin.Context, req authorizeRequest, params url.Values) {
+	target, err := url.Parse(req.RedirectURI)
+	if err != nil {
+		respondWithError(c, fmt.Errorf("parse registered redirect uri: %w", err))
+		return
+	}
+	query := target.Query()
+	for name, values := range params {
+		query[name] = values
+	}
+	if req.State != "" {
+		query.Set("state", req.State)
+	}
+	target.RawQuery = query.Encode()
+	c.Redirect(http.StatusFound, target.String())
+}
+
+func renderAuthorizeForm(c *gin.Context, status int, req authorizeRequest, message string) {
+	renderPage(c, status, authorizePage, struct {
+		Action string
+		Error  string
+		Fields []formField
+	}{authorizePath, message, req.hiddenFields()})
+}
+
+// renderPage writes an HTML page that must not be framed or cached.
+func renderPage(c *gin.Context, status int, page *template.Template, data any) {
+	var body bytes.Buffer
+	err := page.Execute(&body, data)
+	if err != nil {
+		respondWithError(c, fmt.Errorf("render page: %w", err))
+		return
+	}
+	c.Header("X-Frame-Options", "DENY")
+	c.Header("Content-Security-Policy", "frame-ancestors 'none'")
+	c.Header("Cache-Control", "no-store")
+	c.Data(status, htmlContentType, body.Bytes())
+}
+
+type tokenResponse struct {
+	AccessToken  string `json:"access_token"`
+	TokenType    string `json:"token_type"`
+	ExpiresIn    int    `json:"expires_in"`
+	RefreshToken string `json:"refresh_token"`
+}
+
+// token is the form-encoded token endpoint (RFC 6749 section 3.2).
+func (h *handlers) token(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Pragma", "no-cache")
+	switch c.PostForm("grant_type") {
+	case grantAuthCode:
+		h.exchangeCode(c)
+	case grantRefreshToken:
+		h.exchangeRefreshToken(c)
+	case "":
+		oauthError(c, errInvalidRequest)
+	default:
+		oauthError(c, errUnsupportedGrantType)
+	}
+}
+
+func (h *handlers) exchangeCode(c *gin.Context) {
+	clientID, redirectURI := c.PostForm("client_id"), c.PostForm("redirect_uri")
+	code, verifier := c.PostForm("code"), c.PostForm("code_verifier")
+	if clientID == "" || redirectURI == "" || code == "" || verifier == "" {
+		oauthError(c, errInvalidRequest)
+		return
+	}
+
+	ctx := c.Request.Context()
+	if !h.knownClient(c, clientID) {
+		return
+	}
+	// The code is spent even when the checks below fail, so a guess gets one try.
+	grant, err := h.store.ConsumeOAuthCode(ctx, code)
+	if errors.Is(err, store.ErrOAuthInvalidGrant) {
+		oauthError(c, errInvalidGrant)
+		return
+	}
+	if err != nil {
+		respondWithError(c, err)
+		return
+	}
+	if grant.ClientID != clientID || grant.RedirectURI != redirectURI || !pkceMatches(verifier, grant.CodeChallenge) {
+		oauthError(c, errInvalidGrant)
+		return
+	}
+
+	tokens, err := h.store.IssueOAuthTokens(ctx, grant.UserID, clientID, sessionTTL, refreshTokenTTL)
+	if err != nil {
+		respondWithError(c, err)
+		return
+	}
+	respondTokens(c, tokens)
+}
+
+func (h *handlers) exchangeRefreshToken(c *gin.Context) {
+	clientID, refresh := c.PostForm("client_id"), c.PostForm("refresh_token")
+	if clientID == "" || refresh == "" {
+		oauthError(c, errInvalidRequest)
+		return
+	}
+	if !h.knownClient(c, clientID) {
+		return
+	}
+
+	tokens, err := h.store.RotateOAuthRefreshToken(c.Request.Context(), refresh, clientID, sessionTTL, refreshTokenTTL)
+	if errors.Is(err, store.ErrOAuthInvalidGrant) {
+		oauthError(c, errInvalidGrant)
+		return
+	}
+	if err != nil {
+		respondWithError(c, err)
+		return
+	}
+	respondTokens(c, tokens)
+}
+
+// knownClient answers invalid_client itself when clientID is not registered.
+func (h *handlers) knownClient(c *gin.Context, clientID string) bool {
+	_, err := h.store.OAuthClient(c.Request.Context(), clientID)
+	if errors.Is(err, store.ErrOAuthUnknownClient) {
+		oauthError(c, errInvalidClient)
+		return false
+	}
+	if err != nil {
+		respondWithError(c, err)
+		return false
+	}
+	return true
+}
+
+func respondTokens(c *gin.Context, tokens store.OAuthTokens) {
+	c.JSON(http.StatusOK, tokenResponse{
+		AccessToken:  tokens.Session.Token,
+		TokenType:    tokenTypeBearer,
+		ExpiresIn:    int(sessionTTL.Seconds()),
+		RefreshToken: tokens.RefreshToken,
+	})
+}
+
+// pkceMatches checks an S256 code_verifier against the stored code_challenge.
+func pkceMatches(verifier, challenge string) bool {
+	sum := sha256.Sum256([]byte(verifier))
+	got := base64.RawURLEncoding.EncodeToString(sum[:])
+	return subtle.ConstantTimeCompare([]byte(got), []byte(challenge)) == 1
+}
