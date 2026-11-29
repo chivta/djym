@@ -41,7 +41,7 @@ const (
 		"started_at and finished_at (RFC 3339) go together. Optional: name, type, note, kcal, protein_g. Returns workout_id, updated_at and new_exercises."
 
 	descUpdateWorkout = "Replace a whole workout. Every field is overwritten: omitted optional fields (name, type, note, kcal, protein_g, started_at, finished_at) are cleared and entries become exactly the list given. " +
-		"First fetch the workout with search_workouts using response_format=detailed (narrow with from/to), change what you need, then send all fields back. " +
+		"First fetch the workout with search_workouts using response_format=detailed (narrow with from/to, never with exercise: that returns only one exercise's entries and sending them back deletes the rest), change what you need, then send all fields back. " +
 		"workout_id comes from search_workouts; the other fields are as in create_workout. Returns workout_id, updated_at and new_exercises."
 
 	descDeleteWorkout = "Permanently delete one workout with its entries and sets. workout_id comes from search_workouts. Returns deleted and the workout_id."
@@ -69,7 +69,7 @@ var descSearchWorkouts = fmt.Sprintf("Search the caller's workout history, newes
 	"from and to are inclusive dates (YYYY-MM-DD); type is one of: %s; exercise is an exercise name or alias (see list_exercises), and then only workouts containing it are returned, each with only that exercise's entries. "+
 	"Weights are kilograms as decimal strings; weight \"0\" means bodyweight. limit is 1-%d (default %d); when has_more is true pass next_cursor as cursor to get the next older page. "+
 	"response_format: concise (default) returns per workout id, date, name, type, note, kcal, protein_g, started_at, finished_at and entries as {exercise, sets:[{weight, reps}]}; "+
-	"detailed adds raw_text, source, source_ref, updated_at and per entry name_as_written and position, which you need before update_workout.",
+	"detailed adds raw_text, source, source_ref, updated_at and per entry name_as_written and position, which you need before update_workout (fetched without exercise, so every entry is there).",
 	strings.Join(workout.Types, ", "), maxListLimit, defaultListLimit)
 
 func (t *tools) register(s *sdk.Server) {

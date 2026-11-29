@@ -146,6 +146,9 @@ type WorkoutEntry struct {
 	Sets          []Set  `json:"sets"`
 }
 
+// TagFromAfterTo is the validation tag reported when ListWorkoutsQuery.From is after To.
+const TagFromAfterTo = "from_after_to"
+
 // ListWorkoutsQuery selects one page of workouts. Limit is 1..100 and defaults
 // to 20 on the wire; Before is an opaque cursor from a previous NextCursor. The
 // optional From and To (YYYY-MM-DD, inclusive), Type and Exercise (a name or an

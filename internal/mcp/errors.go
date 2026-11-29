@@ -17,10 +17,7 @@ import (
 	"gymbro/internal/workout"
 )
 
-const (
-	maxSuggestions = 5
-	tagFromAfterTo = "from_after_to"
-)
+const maxSuggestions = 5
 
 const (
 	msgInternal      = "Something went wrong on the server; try again later."
@@ -64,6 +61,7 @@ func (t *tools) unknownExercise(ctx context.Context, userID int64, name string) 
 	exercises, err := t.store.ListExercises(ctx, userID)
 	if err != nil {
 		log.Error().Err(err).Msg("mcp exercise suggestions failed")
+		return fmt.Errorf("Exercise %q not found: call list_exercises to see the exact names and aliases, then retry with one of them.", name)
 	}
 	var candidates []string
 	for _, ex := range exercises {
@@ -119,7 +117,7 @@ func invalid(err error) error {
 	}
 	messages := make([]string, 0, len(failures))
 	for _, f := range failures {
-		if f.Tag() == tagFromAfterTo {
+		if f.Tag() == apiclient.TagFromAfterTo {
 			messages = append(messages, msgFromAfterTo)
 			continue
 		}

@@ -52,8 +52,21 @@ const (
 	errUnsupportedRespType    = "unsupported_response_type"
 	errInvalidRedirectURI     = "invalid_redirect_uri"
 	errInvalidClientMetadata  = "invalid_client_metadata"
-	authorizePasswordField    = "password"
 	authorizeWrongPasswordMsg = "Wrong password."
+	unnamedClient             = "An unnamed client"
+
+	paramClientID            = "client_id"
+	paramRedirectURI         = "redirect_uri"
+	paramResponseType        = "response_type"
+	paramCodeChallenge       = "code_challenge"
+	paramCodeChallengeMethod = "code_challenge_method"
+	paramState               = "state"
+	paramPassword            = "password"
+	paramCode                = "code"
+	paramCodeVerifier        = "code_verifier"
+	paramGrantType           = "grant_type"
+	paramRefreshToken        = "refresh_token"
+	paramError               = "error"
 )
 
 // codeChallengePattern is an unpadded base64url SHA-256 digest (RFC 7636 S256).
@@ -70,9 +83,10 @@ var authorizePage = template.Must(template.New("authorize").Parse(`<!doctype htm
 <body style="font-family: sans-serif; max-width: 20rem; margin: 4rem auto;">
 <form method="post" action="{{.Action}}">
 <h1>Sign in</h1>
+<p>{{.ClientName}} asks for access to your djym data; the sign-in result goes to {{.RedirectHost}}.</p>
 {{if .Error}}<p style="color: #b00020">{{.Error}}</p>{{end}}
 {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
-{{end}}<input type="password" name="password" placeholder="Password" autofocus required style="width: 100%; padding: 0.5rem; box-sizing: border-box;">
+{{end}}<input type="password" name="{{.PasswordField}}" placeholder="Password" autofocus required style="width: 100%; padding: 0.5rem; box-sizing: border-box;">
 <button type="submit" style="margin-top: 1rem; padding: 0.5rem 1rem;">Continue</button>
 </form></body></html>`))
 
@@ -249,42 +263,44 @@ type formField struct {
 
 func (r authorizeRequest) hiddenFields() []formField {
 	return []formField{
-		{"client_id", r.ClientID},
-		{"redirect_uri", r.RedirectURI},
-		{"response_type", r.ResponseType},
-		{"code_challenge", r.CodeChallenge},
-		{"code_challenge_method", r.CodeChallengeMethod},
-		{"state", r.State},
+		{paramClientID, r.ClientID},
+		{paramRedirectURI, r.RedirectURI},
+		{paramResponseType, r.ResponseType},
+		{paramCodeChallenge, r.CodeChallenge},
+		{paramCodeChallengeMethod, r.CodeChallengeMethod},
+		{paramState, r.State},
 	}
 }
 
 func readAuthorizeRequest(get func(string) string) authorizeRequest {
 	return authorizeRequest{
-		ClientID:            get("client_id"),
-		RedirectURI:         get("redirect_uri"),
-		ResponseType:        get("response_type"),
-		CodeChallenge:       get("code_challenge"),
-		CodeChallengeMethod: get("code_challenge_method"),
-		State:               get("state"),
+		ClientID:            get(paramClientID),
+		RedirectURI:         get(paramRedirectURI),
+		ResponseType:        get(paramResponseType),
+		CodeChallenge:       get(paramCodeChallenge),
+		CodeChallengeMethod: get(paramCodeChallengeMethod),
+		State:               get(paramState),
 	}
 }
 
 func (h *handlers) authorizeForm(c *gin.Context) {
 	req := readAuthorizeRequest(c.Query)
-	if h.checkAuthorizeRequest(c, req) {
-		renderAuthorizeForm(c, http.StatusOK, req, "")
+	client, ok := h.checkAuthorizeRequest(c, req)
+	if ok {
+		renderAuthorizeForm(c, http.StatusOK, client, req, "")
 	}
 }
 
 func (h *handlers) authorizeSubmit(c *gin.Context) {
 	req := readAuthorizeRequest(c.PostForm)
-	req.Password = c.PostForm(authorizePasswordField)
-	if !h.checkAuthorizeRequest(c, req) {
+	req.Password = c.PostForm(paramPassword)
+	client, ok := h.checkAuthorizeRequest(c, req)
+	if !ok {
 		return
 	}
 
 	if !secretsEqual(req.Password, h.mcpPassword) {
-		renderAuthorizeForm(c, http.StatusUnauthorized, req, authorizeWrongPasswordMsg)
+		renderAuthorizeForm(c, http.StatusUnauthorized, client, req, authorizeWrongPasswordMsg)
 		return
 	}
 
@@ -304,37 +320,37 @@ func (h *handlers) authorizeSubmit(c *gin.Context) {
 		respondWithError(c, err)
 		return
 	}
-	redirectToClient(c, req, url.Values{"code": {code}})
+	redirectToClient(c, req, url.Values{paramCode: {code}})
 }
 
 // checkAuthorizeRequest answers the request itself when it is invalid and
-// reports whether the caller may continue. A problem with the client or its
+// otherwise returns the client so the caller may continue. A problem with the client or its
 // redirect_uri shows an error page: that address is not trusted to receive
 // anything. Any other problem is sent back to the verified redirect_uri.
-func (h *handlers) checkAuthorizeRequest(c *gin.Context, req authorizeRequest) bool {
+func (h *handlers) checkAuthorizeRequest(c *gin.Context, req authorizeRequest) (store.OAuthClient, bool) {
 	client, err := h.store.OAuthClient(c.Request.Context(), req.ClientID)
 	if errors.Is(err, store.ErrOAuthUnknownClient) {
 		renderPage(c, http.StatusBadRequest, authorizeErrorPage, "Unknown client.")
-		return false
+		return client, false
 	}
 	if err != nil {
 		respondWithError(c, err)
-		return false
+		return client, false
 	}
 	if !slices.Contains(client.RedirectURIs, req.RedirectURI) {
 		renderPage(c, http.StatusBadRequest, authorizeErrorPage, "The redirect address is not registered for this client.")
-		return false
+		return client, false
 	}
 
 	switch {
 	case req.ResponseType != responseTypeCode:
-		redirectToClient(c, req, url.Values{"error": {errUnsupportedRespType}})
+		redirectToClient(c, req, url.Values{paramError: {errUnsupportedRespType}})
 	case req.CodeChallengeMethod != challengeMethodS256 || !codeChallengePattern.MatchString(req.CodeChallenge):
-		redirectToClient(c, req, url.Values{"error": {errInvalidRequest}})
+		redirectToClient(c, req, url.Values{paramError: {errInvalidRequest}})
 	default:
-		return true
+		return client, true
 	}
-	return false
+	return client, false
 }
 
 // redirectToClient sends the browser to the already verified redirect_uri with
@@ -346,18 +362,28 @@ func redirectToClient(c *gin.Context, req authorizeRequest, params url.Values) {
 		query[name] = values
 	}
 	if req.State != "" {
-		query.Set("state", req.State)
+		query.Set(paramState, req.State)
 	}
 	target.RawQuery = query.Encode()
 	c.Redirect(http.StatusFound, target.String())
 }
 
-func renderAuthorizeForm(c *gin.Context, status int, req authorizeRequest, message string) {
+// renderAuthorizeForm names the client and where the code will go, so a
+// phishing link registered by someone else is recognizable before signing in.
+func renderAuthorizeForm(c *gin.Context, status int, client store.OAuthClient, req authorizeRequest, message string) {
+	name := client.Name
+	if name == "" {
+		name = unnamedClient
+	}
+	target, _ := url.Parse(req.RedirectURI)
 	renderPage(c, status, authorizePage, struct {
-		Action string
-		Error  string
-		Fields []formField
-	}{authorizePath, message, req.hiddenFields()})
+		Action        string
+		ClientName    string
+		RedirectHost  string
+		Error         string
+		PasswordField string
+		Fields        []formField
+	}{authorizePath, name, target.Host, message, paramPassword, req.hiddenFields()})
 }
 
 // renderPage writes an HTML page that must not be framed or cached.
@@ -385,7 +411,7 @@ type tokenResponse struct {
 func (h *handlers) token(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("Pragma", "no-cache")
-	switch c.PostForm("grant_type") {
+	switch c.PostForm(paramGrantType) {
 	case grantAuthCode:
 		h.exchangeCode(c)
 	case grantRefreshToken:
@@ -398,8 +424,8 @@ func (h *handlers) token(c *gin.Context) {
 }
 
 func (h *handlers) exchangeCode(c *gin.Context) {
-	clientID, redirectURI := c.PostForm("client_id"), c.PostForm("redirect_uri")
-	code, verifier := c.PostForm("code"), c.PostForm("code_verifier")
+	clientID, redirectURI := c.PostForm(paramClientID), c.PostForm(paramRedirectURI)
+	code, verifier := c.PostForm(paramCode), c.PostForm(paramCodeVerifier)
 	if clientID == "" || redirectURI == "" || code == "" || verifier == "" {
 		oauthError(c, errInvalidRequest)
 		return
@@ -433,7 +459,7 @@ func (h *handlers) exchangeCode(c *gin.Context) {
 }
 
 func (h *handlers) exchangeRefreshToken(c *gin.Context) {
-	clientID, refresh := c.PostForm("client_id"), c.PostForm("refresh_token")
+	clientID, refresh := c.PostForm(paramClientID), c.PostForm(paramRefreshToken)
 	if clientID == "" || refresh == "" {
 		oauthError(c, errInvalidRequest)
 		return
