@@ -21,7 +21,7 @@ routed at the origin root without the `/api` prefix stripping (`k8s/ingress.yaml
 
 Read: `search_workouts` (date range, type and exercise filters, concise or
 detailed output), `exercise_progress` (per-session top set, volume and Epley
-e1RM for one exercise, plus a summary), `list_exercises`, `list_programs`.
+e1RM for one exercise), `list_exercises`, `list_programs`.
 
 Write: `create_workout`, `update_workout`, `delete_workout`, `create_program`,
 `update_program`, `delete_program`, `replace_exercise`.

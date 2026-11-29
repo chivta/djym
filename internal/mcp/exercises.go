@@ -2,13 +2,10 @@ package mcp
 
 import (
 	"context"
-	"slices"
-	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"gymbro/internal/apiclient"
-	"gymbro/internal/workout"
 )
 
 type exerciseOutput struct {
@@ -32,18 +29,14 @@ func (t *tools) listExercises(ctx context.Context, _ *sdk.CallToolRequest, _ str
 func toExerciseOutputs(exercises []apiclient.Exercise) []exerciseOutput {
 	out := make([]exerciseOutput, len(exercises))
 	for i, ex := range exercises {
-		aliases := slices.Clone(ex.Aliases)
+		aliases := ex.Aliases
 		if aliases == nil {
 			aliases = []string{}
 		}
-		slices.SortFunc(aliases, compareNames)
 		out[i] = exerciseOutput{Name: ex.Name, Aliases: aliases}
 	}
-	slices.SortFunc(out, func(a, b exerciseOutput) int { return compareNames(a.Name, b.Name) })
 	return out
 }
-
-func compareNames(a, b string) int { return strings.Compare(workout.NameKey(a), workout.NameKey(b)) }
 
 type replaceExerciseInput struct {
 	BadName     string `json:"bad_name"     jsonschema:"the misspelled or duplicate exercise name, e.g. \"Bench pres\""`

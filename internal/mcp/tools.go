@@ -27,9 +27,8 @@ const (
 const (
 	descExerciseProgress = "Show how one exercise progressed over time: one entry per workout containing it, oldest first. " +
 		"exercise is required (a name or alias, see list_exercises); from and to optionally bound the dates (YYYY-MM-DD, inclusive). " +
-		"Each session has date, workout_id, sets ({weight, reps}, weight in kg as a decimal string), top_set (the heaviest weight, then the most reps), " +
-		"volume_kg (sum of weight times reps), best_e1rm_kg (the highest Epley estimate weight*(1+reps/30), rounded to 0.1; null when every set is bodyweight, weight 0) and total_reps. " +
-		"The summary holds the sessions count, first and last date, the best e1RM with its date and the heaviest top set with its date. " +
+		"Each session has date, sets ({weight, reps}, weight in kg as a decimal string), top_set (the heaviest weight, then the most reps), " +
+		"volume_kg (sum of weight times reps) and best_e1rm_kg (the highest Epley estimate weight*(1+reps/30), rounded to 0.1; null when every set is bodyweight, weight 0). " +
 		"Use it for strength trends and plateaus; use search_workouts to see whole workouts."
 
 	descListExercises = "List the caller's exercises: the canonical names, each with its aliases, sorted by name. " +
@@ -82,7 +81,7 @@ func (t *tools) register(s *sdk.Server) {
 	sdk.AddTool(s, &sdk.Tool{Name: toolCreateProgram, Description: descCreateProgram}, t.createProgram)
 	sdk.AddTool(s, &sdk.Tool{Name: toolUpdateProgram, Description: descUpdateProgram}, t.updateProgram)
 	sdk.AddTool(s, &sdk.Tool{Name: toolDeleteProgram, Description: descDeleteProgram, Annotations: destructive()}, t.deleteProgram)
-	sdk.AddTool(s, &sdk.Tool{Name: toolReplaceExercise, Description: descReplaceExercise, Annotations: destructive()}, t.replaceExercise)
+	sdk.AddTool(s, &sdk.Tool{Name: toolReplaceExercise, Description: descReplaceExercise}, t.replaceExercise)
 }
 
 func readOnly() *sdk.ToolAnnotations { return &sdk.ToolAnnotations{ReadOnlyHint: true} }

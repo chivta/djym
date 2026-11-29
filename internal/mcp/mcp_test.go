@@ -134,8 +134,8 @@ func TestToolsList(t *testing.T) {
 	}
 
 	readOnly := []string{"search_workouts", "exercise_progress", "list_exercises", "list_programs"}
-	destructive := []string{"delete_workout", "delete_program", "replace_exercise"}
-	want := slices.Concat(readOnly, destructive, []string{"create_workout", "update_workout", "create_program", "update_program"})
+	destructive := []string{"delete_workout", "delete_program"}
+	want := slices.Concat(readOnly, destructive, []string{"create_workout", "update_workout", "create_program", "update_program", "replace_exercise"})
 
 	got := map[string]*sdk.Tool{}
 	for _, tool := range listed.Tools {
@@ -288,7 +288,7 @@ func TestExerciseProgress(t *testing.T) {
 	}
 
 	first := out.Sessions[0]
-	if first.WorkoutID != 1 || *first.TopSet != (apiclient.Set{Weight: "70", Reps: 3}) || first.VolumeKg != 990 || first.TotalReps != 16 || *first.BestE1RMKg != 77 {
+	if *first.TopSet != (apiclient.Set{Weight: "70", Reps: 3}) || first.VolumeKg != 990 || *first.BestE1RMKg != 77 {
 		t.Fatalf("first session = %+v top %+v", first, *first.TopSet)
 	}
 	second := out.Sessions[1]
@@ -296,19 +296,8 @@ func TestExerciseProgress(t *testing.T) {
 		t.Fatalf("second session = %+v", second)
 	}
 	third := out.Sessions[2]
-	if *third.TopSet != (apiclient.Set{Weight: "0", Reps: 12}) || third.VolumeKg != 0 || third.BestE1RMKg != nil || third.TotalReps != 22 {
+	if *third.TopSet != (apiclient.Set{Weight: "0", Reps: 12}) || third.VolumeKg != 0 || third.BestE1RMKg != nil {
 		t.Fatalf("bodyweight session = %+v", third)
-	}
-
-	s := out.Summary
-	if s.Sessions != 3 || *s.FirstDate != "2025-01-01" || *s.LastDate != "2025-01-15" {
-		t.Fatalf("summary = %+v", s)
-	}
-	if s.BestE1RM.Kg != 93.3 || s.BestE1RM.Date != "2025-01-08" {
-		t.Fatalf("best e1rm = %+v", s.BestE1RM)
-	}
-	if *s.HeaviestSet != (heaviestSet{Weight: "80", Reps: 5, Date: "2025-01-08"}) {
-		t.Fatalf("heaviest set = %+v", s.HeaviestSet)
 	}
 }
 

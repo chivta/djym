@@ -29,37 +29,14 @@ type exerciseProgressInput struct {
 
 type progressSession struct {
 	Date       string          `json:"date"`
-	WorkoutID  int64           `json:"workout_id"`
 	Sets       []apiclient.Set `json:"sets"`
 	TopSet     *apiclient.Set  `json:"top_set"`
 	VolumeKg   float64         `json:"volume_kg"`
 	BestE1RMKg *float64        `json:"best_e1rm_kg"`
-	TotalReps  int             `json:"total_reps"`
-}
-
-type bestE1RM struct {
-	Kg   float64 `json:"kg"`
-	Date string  `json:"date"`
-}
-
-type heaviestSet struct {
-	Weight string `json:"weight"`
-	Reps   int    `json:"reps"`
-	Date   string `json:"date"`
-}
-
-type progressSummary struct {
-	Sessions    int          `json:"sessions"`
-	FirstDate   *string      `json:"first_date"`
-	LastDate    *string      `json:"last_date"`
-	BestE1RM    *bestE1RM    `json:"best_e1rm"`
-	HeaviestSet *heaviestSet `json:"heaviest_top_set"`
 }
 
 type exerciseProgressOutput struct {
-	Exercise string            `json:"exercise"`
 	Sessions []progressSession `json:"sessions"`
-	Summary  progressSummary   `json:"summary"`
 }
 
 func (t *tools) exerciseProgress(ctx context.Context, _ *sdk.CallToolRequest, in exerciseProgressInput) (*sdk.CallToolResult, exerciseProgressOutput, error) {
@@ -90,7 +67,7 @@ func (t *tools) exerciseProgress(ctx context.Context, _ *sdk.CallToolRequest, in
 	}
 	slices.Reverse(workouts)
 
-	out := exerciseProgressOutput{Exercise: q.Exercise, Sessions: make([]progressSession, 0, len(workouts))}
+	out := exerciseProgressOutput{Sessions: make([]progressSession, 0, len(workouts))}
 	for _, w := range workouts {
 		session, err := newSession(w)
 		if err != nil {
@@ -98,12 +75,11 @@ func (t *tools) exerciseProgress(ctx context.Context, _ *sdk.CallToolRequest, in
 		}
 		out.Sessions = append(out.Sessions, session)
 	}
-	out.Summary = summarize(out.Sessions)
 	return nil, out, nil
 }
 
 func newSession(w apiclient.Workout) (progressSession, error) {
-	session := progressSession{Date: w.PerformedOn, WorkoutID: w.ID, Sets: []apiclient.Set{}}
+	session := progressSession{Date: w.PerformedOn, Sets: []apiclient.Set{}}
 	var topWeight float64
 	var volume float64
 	for _, e := range w.Entries {
@@ -115,7 +91,6 @@ func newSession(w apiclient.Workout) (progressSession, error) {
 			return session, fmt.Errorf("parse weight %q: %w", s.Weight, err)
 		}
 		volume += weight * float64(s.Reps)
-		session.TotalReps += s.Reps
 		if session.TopSet == nil || weight > topWeight || (weight == topWeight && s.Reps > session.TopSet.Reps) {
 			top := s
 			session.TopSet, topWeight = &top, weight
@@ -132,29 +107,3 @@ func newSession(w apiclient.Workout) (progressSession, error) {
 }
 
 func roundTo(v, scale float64) float64 { return math.Round(v*scale) / scale }
-
-// summarize keeps the earliest session on ties: sessions arrive oldest first.
-func summarize(sessions []progressSession) progressSummary {
-	summary := progressSummary{Sessions: len(sessions)}
-	if len(sessions) == 0 {
-		return summary
-	}
-	first, last := sessions[0].Date, sessions[len(sessions)-1].Date
-	summary.FirstDate, summary.LastDate = &first, &last
-
-	var heaviestWeight float64
-	for _, s := range sessions {
-		if s.BestE1RMKg != nil && (summary.BestE1RM == nil || *s.BestE1RMKg > summary.BestE1RM.Kg) {
-			summary.BestE1RM = &bestE1RM{Kg: *s.BestE1RMKg, Date: s.Date}
-		}
-		if s.TopSet == nil {
-			continue
-		}
-		weight, _ := strconv.ParseFloat(s.TopSet.Weight, 64)
-		if summary.HeaviestSet == nil || weight > heaviestWeight || (weight == heaviestWeight && s.TopSet.Reps > summary.HeaviestSet.Reps) {
-			summary.HeaviestSet = &heaviestSet{Weight: s.TopSet.Weight, Reps: s.TopSet.Reps, Date: s.Date}
-			heaviestWeight = weight
-		}
-	}
-	return summary
-}

@@ -23,8 +23,6 @@ const (
 	shutdownTimeout   = 15 * time.Second
 	// healthPath is probed by Kubernetes; unauthenticated, 503 when the database is unreachable.
 	healthPath = "/health"
-	// maxMCPBodyBytes caps one MCP request body; tool inputs are small.
-	maxMCPBodyBytes = 1 << 20
 )
 
 // Run wires the dependencies, serves HTTP and blocks until ctx is cancelled,
@@ -100,7 +98,7 @@ func newRouter(secret string, sessions sessionReader, h *handlers, health gin.Ha
 	h.registerOAuth(router)
 	// MCP authenticates in its own chain: the challenge header must be set before
 	// authenticate can abort, so a client with an expired token learns where to sign in.
-	router.Any(mcpPath, MCPChallenge(), authenticate(secret, sessions), requireBearerSession(), limitMCPBody(), h.mcpEndpoint())
+	router.Any(mcpPath, MCPChallenge(), authenticate(secret, sessions), requireBearerSession(), h.mcpEndpoint())
 	router.Use(authenticate(secret, sessions))
 	router.GET(healthPath, health)
 	v1 := router.Group("/v1")
@@ -119,13 +117,6 @@ func requireBearerSession() gin.HandlerFunc {
 		}
 		return nil
 	})
-}
-
-func limitMCPBody() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxMCPBodyBytes)
-		c.Next()
-	}
 }
 
 func (h *handlers) mcpEndpoint() gin.HandlerFunc {
