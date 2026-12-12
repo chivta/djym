@@ -8,9 +8,14 @@ resources:
 - postgres/service.yaml
 - api/deployment.yaml
 - api/service.yaml
+- api/service-monitor.yaml
 - bot/pvc.yaml
 - bot/deployment.yaml
+- bot/service.yaml
+- bot/service-monitor.yaml
 - api/middleware.yaml
+- monitoring/dashboard.yaml
+- monitoring/prometheusrule.yaml
 - ingress.yaml
 images:
 - name: ghcr.io/chivta/gymbro/api
