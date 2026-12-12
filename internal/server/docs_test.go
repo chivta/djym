@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"gymbro/internal/apiclient"
+	"gymbro/internal/metrics"
 )
 
 type documentedOperation struct {
@@ -116,7 +117,7 @@ func TestOpenAPIRouteCoverageAndAuthentication(t *testing.T) {
 		_, publicAsset := webRoutes[route.Path]
 		// Public app assets are tested separately; OpenAPI describes the API.
 		if strings.HasPrefix(route.Path, "/swagger") || strings.HasPrefix(route.Path, "/oauth/") ||
-			strings.HasPrefix(route.Path, "/.well-known/") || route.Path == mcpPath || publicAsset {
+			strings.HasPrefix(route.Path, "/.well-known/") || route.Path == mcpPath || route.Path == metrics.MetricsPath || publicAsset {
 			continue
 		}
 		path := route.Path
