@@ -20,6 +20,7 @@ import (
 	"gymbro/internal/apiclient"
 	"gymbro/internal/bot/state"
 	"gymbro/internal/config"
+	"gymbro/internal/metrics"
 	"gymbro/internal/parser"
 )
 
@@ -37,6 +38,12 @@ const (
 	cmdHelp          = "help"
 	cmdExercises     = "exercises"
 	cmdAliasExercise = "alias_exercise"
+
+	// Update kinds label the bot update metrics.
+	updateCallback = "callback"
+	updateEdited   = "edited"
+	updateCommand  = "command"
+	updateText     = "text"
 )
 
 // postZone is the zone a message's post time is read in, so a header without a
@@ -133,7 +140,7 @@ func Run(ctx context.Context, cfg config.BotConfig) error {
 // register installs the access-control middleware, then the handlers. The
 // middleware must be installed first: telebot applies it at Handle time.
 func (b *Bot) register() {
-	b.tg.Use(b.allowOnly)
+	b.tg.Use(b.allowOnly, observe)
 	b.tg.Handle("/"+cmdStart, b.onStart)
 	b.tg.Handle("/"+cmdHelp, b.onHelp)
 	b.tg.Handle("/"+cmdExercises, b.onExercises)
@@ -141,6 +148,30 @@ func (b *Bot) register() {
 	b.tg.Handle(tele.OnText, b.onText)
 	b.tg.Handle(tele.OnEdited, b.onEdited)
 	b.tg.Handle(tele.OnCallback, b.onCallback)
+}
+
+// observe records every update that passed allowOnly, labelled by its kind, a
+// fixed set of names so the label stays low-cardinality.
+func observe(next tele.HandlerFunc) tele.HandlerFunc {
+	return func(c tele.Context) error {
+		start := time.Now()
+		err := next(c)
+		metrics.ObserveUpdate(updateKind(c), start, err)
+		return err
+	}
+}
+
+func updateKind(c tele.Context) string {
+	switch {
+	case c.Callback() != nil:
+		return updateCallback
+	case c.Update().EditedMessage != nil:
+		return updateEdited
+	case strings.HasPrefix(c.Text(), "/"):
+		return updateCommand
+	default:
+		return updateText
+	}
 }
 
 // setCommands publishes the command menu for the allowed user's private chat

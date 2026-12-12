@@ -12,11 +12,14 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"gymbro/internal/apiclient"
+	"gymbro/internal/metrics"
 )
 
 const (
 	serverName    = "djym"
 	serverVersion = "1.0.0"
+
+	methodCallTool = "tools/call"
 )
 
 // Store is what the tools need from the database; the API store implements it.
@@ -66,7 +69,24 @@ func newServer(d Deps) *sdk.Server {
 	t := &tools{store: d.Store, validate: d.Validate, trimName: d.TrimName, normalizeProgram: d.NormalizeProgram}
 	srv := sdk.NewServer(&sdk.Implementation{Name: serverName, Version: serverVersion}, nil)
 	t.register(srv)
+	srv.AddReceivingMiddleware(observeToolCalls)
 	return srv
+}
+
+// observeToolCalls is the one place every tool call passes through. A tool
+// failure is a result with IsError set, not a Go error.
+func observeToolCalls(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+		call, ok := req.(*sdk.CallToolRequest)
+		if method != methodCallTool || !ok {
+			return next(ctx, method, req)
+		}
+		start := time.Now()
+		res, err := next(ctx, method, req)
+		result, _ := res.(*sdk.CallToolResult)
+		metrics.ObserveMCPTool(call.Params.Name, start, err != nil || (result != nil && result.IsError))
+		return res, err
+	}
 }
 
 // NewHandler returns the MCP endpoint. It is stateless: the API runs without

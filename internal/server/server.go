@@ -14,6 +14,7 @@ import (
 	"gymbro/internal/config"
 	"gymbro/internal/database"
 	"gymbro/internal/mcp"
+	"gymbro/internal/metrics"
 	"gymbro/internal/store"
 )
 
@@ -91,7 +92,8 @@ func Run(ctx context.Context, cfg config.Config) error {
 
 func newRouter(secret string, sessions sessionReader, h *handlers, health gin.HandlerFunc) *gin.Engine {
 	router := gin.New()
-	router.Use(gin.Recovery())
+	router.Use(gin.Recovery(), metrics.GinMiddleware())
+	router.GET(metrics.MetricsPath, metrics.GinHandler())
 	registerDocs(router)
 	registerWeb(router)
 	h.registerOAuth(router)
