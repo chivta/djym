@@ -4,6 +4,7 @@ metadata:
   name: gymbro
   labels:
     app: gymbro
+    release: kube-prometheus-stack
 spec:
   groups:
     - name: gymbro.api

@@ -92,7 +92,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 
 func newRouter(secret string, sessions sessionReader, h *handlers, health gin.HandlerFunc) *gin.Engine {
 	router := gin.New()
-	router.Use(gin.Recovery(), metrics.GinMiddleware())
+	router.Use(gin.Recovery(), metrics.GinMiddleware(metrics.MetricsPath, healthPath))
 	router.GET(metrics.MetricsPath, metrics.GinHandler())
 	registerDocs(router)
 	registerWeb(router)
