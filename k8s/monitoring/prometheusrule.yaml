@@ -11,10 +11,10 @@ spec:
       rules:
         - alert: GymbroApiHigh5xxRatio
           expr: |
-            sum(rate(http_requests_total{namespace="gymbro", job="api", route!~"/health|/metrics", status=~"5.."}[10m]))
-              / sum(rate(http_requests_total{namespace="gymbro", job="api", route!~"/health|/metrics"}[10m])) > 0.05
+            sum(rate(http_requests_total{namespace="gymbro", job="api", status=~"5.."}[10m]))
+              / sum(rate(http_requests_total{namespace="gymbro", job="api"}[10m])) > 0.05
             and
-            sum(increase(http_requests_total{namespace="gymbro", job="api", route!~"/health|/metrics"}[10m])) >= 20
+            sum(increase(http_requests_total{namespace="gymbro", job="api"}[10m])) >= 20
           for: 10m
           labels:
             severity: warning
@@ -23,7 +23,7 @@ spec:
             description: "Частка відповідей 5xx в API за 10 хвилин: {{ $value | humanizePercentage }}."
         - alert: GymbroApiHighLatency
           expr: |
-            histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{namespace="gymbro", job="api", route!~"/health|/metrics"}[15m]))) > 2
+            histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{namespace="gymbro", job="api"}[15m]))) > 2
           for: 15m
           labels:
             severity: warning
