@@ -15,7 +15,6 @@ resources:
 - bot/service-monitor.yaml
 - api/middleware.yaml
 - monitoring/dashboard.yaml
-- monitoring/prometheusrule.yaml
 - ingress.yaml
 images:
 - name: ghcr.io/chivta/gymbro/api
