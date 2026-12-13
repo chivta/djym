@@ -52,9 +52,19 @@ var (
 	}, []string{"handler"})
 )
 
-// GinMiddleware records every request by its route template, never the raw path.
-func GinMiddleware() gin.HandlerFunc {
+// GinMiddleware records every request by its route template, never the raw path, except the skipped routes.
+func GinMiddleware(skip ...string) gin.HandlerFunc {
+	skipMap := make(map[string]struct{}, len(skip))
+	for _, route := range skip {
+		skipMap[route] = struct{}{}
+	}
+
 	return func(c *gin.Context) {
+		if _, ok := skipMap[c.FullPath()]; ok {
+			c.Next()
+			return
+		}
+
 		start := time.Now()
 		c.Next()
 
