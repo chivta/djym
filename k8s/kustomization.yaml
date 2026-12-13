@@ -19,6 +19,6 @@ resources:
 - ingress.yaml
 images:
 - name: ghcr.io/chivta/gymbro/api
-  newTag: 7694a19317276d4a89c551bbe045b270bbd8fab7
+  newTag: 611b48c3bb31ac7c03bb31b2543d9c9e6eee96bb
 - name: ghcr.io/chivta/gymbro/bot
-  newTag: 7694a19317276d4a89c551bbe045b270bbd8fab7
+  newTag: 611b48c3bb31ac7c03bb31b2543d9c9e6eee96bb
