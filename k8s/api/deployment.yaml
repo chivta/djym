@@ -34,6 +34,8 @@ spec:
               value: djymbot
             - name: ALLOWED_TELEGRAM_USER_ID
               value: "685751256"
+            - name: WEBHOOK_WORKOUT_CREATED_URL
+              value: http://vps:8644/webhooks/djym-workout
           ports:
             - name: http
               containerPort: 8090

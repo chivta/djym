@@ -21,6 +21,10 @@ type Config struct {
 	MCPPassword string `env:"MCP_PASSWORD" validate:"required,min=32"`
 	// AllowedTelegramUserID is the Telegram user whose djym account MCP clients act as.
 	AllowedTelegramUserID int64 `env:"ALLOWED_TELEGRAM_USER_ID" validate:"required,gt=0"`
+	// WebhookWorkoutCreatedURL receives a signed POST for every created workout. Empty disables webhooks.
+	WebhookWorkoutCreatedURL string `env:"WEBHOOK_WORKOUT_CREATED_URL" validate:"omitempty,url"`
+	// WebhookSecret is the HMAC key that signs webhook requests.
+	WebhookSecret string `env:"WEBHOOK_SECRET" validate:"required_with=WebhookWorkoutCreatedURL"`
 }
 
 // Load reads .env if present, falls back to OS env, and validates the result.
