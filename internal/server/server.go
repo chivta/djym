@@ -15,6 +15,7 @@ import (
 	"gymbro/internal/database"
 	"gymbro/internal/mcp"
 	"gymbro/internal/store"
+	"gymbro/internal/webhook"
 )
 
 const (
@@ -38,8 +39,12 @@ func Run(ctx context.Context, cfg config.Config) error {
 		return fmt.Errorf("create validator: %w", err)
 	}
 	st := store.New(db)
+	var workouts handlerStore = st
+	if cfg.WebhookWorkoutCreatedURL != "" {
+		workouts = webhook.NewStore(st, cfg.WebhookWorkoutCreatedURL, cfg.WebhookSecret)
+	}
 	h := &handlers{
-		store:                 st,
+		store:                 workouts,
 		validate:              validate,
 		botUsername:           cfg.BotUsername,
 		cookieSecure:          cfg.CookieSecure,
